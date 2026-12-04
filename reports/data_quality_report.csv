@@ -1,0 +1,5 @@
+Dimension,Issue identified,Cleaning action,Final status
+Accuracy,Impossible orders and duplicate records,Removed duplicates and impossible orders,Validated
+Completeness,"Missing distance, preparation time, rider load and weather",Imputed missing values using training statistics,No missing values after imputation
+Consistency,Inconsistent city names and timestamp formats,Standardised city names and parsed timestamps,Standardised
+Timeliness,Orders outside the required date range,Validated timestamps against the required date range,Date range assertions passed
