@@ -1,8 +1,11 @@
 
 import pandas as pd
 from sklearn.model_selection import train_test_split
-from src.cleaning import clean_orders
-from src.cleaning import clean_orders, impute_train_test
+from src.cleaning import (
+    clean_orders,
+    impute_train_test,
+    flag_outliers
+)
 
 # Step 1: Load the original dataset
 df = pd.read_csv(
@@ -80,67 +83,74 @@ print("\nCancellation rate:")
 print("Training:", round(train["cancelled"].mean(), 4))
 print("Testing:", round(test["cancelled"].mean(), 4))
 
-# STEP 6: OUTLIER DETECTION USING IQR
 
-Q1 = train["order_value_inr"].quantile(0.25)
-Q3 = train["order_value_inr"].quantile(0.75)
-
-IQR = Q3 - Q1
-
-lower_limit = Q1 - 1.5 * IQR
-upper_limit = Q3 + 1.5 * IQR
-
-# Apply training limits to both datasets
-train["is_value_outlier"] = (
-    (train["order_value_inr"] < lower_limit) |
-    (train["order_value_inr"] > upper_limit)
-)
-
-test["is_value_outlier"] = (
-    (test["order_value_inr"] < lower_limit) |
-    (test["order_value_inr"] > upper_limit)
-)
-
-print("\nOUTLIER DETECTION RESULTS")
-print("Q1:", Q1)
-print("Q3:", Q3)
-print("IQR:", IQR)
-print("Lower limit:", lower_limit)
-print("Upper limit:", upper_limit)
-
-print("Training outliers:", train["is_value_outlier"].sum())
-print("Testing outliers:", test["is_value_outlier"].sum())
-
-# STEP 7: SAVE TRAIN AND TEST DATASETS
+# STEP 6: SAVE ORIGINAL TRAIN AND TEST SPLITS
 
 train.to_csv("data/train.csv", index=False)
 test.to_csv("data/test.csv", index=False)
 
-print("\nDATASETS SAVED SUCCESSFULLY")
-print("Training file: data/train.csv")
-print("Testing file: data/test.csv")
+print("\nTRAIN AND TEST DATASETS SAVED")
 
-# STEP 8: CHECK MISSING VALUES
+
+# STEP 7: CHECK MISSING VALUES BEFORE IMPUTATION
 
 print("\nMISSING VALUES BEFORE IMPUTATION")
 
-print("\nTraining dataset:")
+print("\nTraining missing values:")
 print(train.isnull().sum())
 
-print("\nTesting dataset:")
+print("\nTesting missing values:")
 print(test.isnull().sum())
 
-# STEP 7: IMPUTE MISSING VALUES
 
-train_imputed, test_imputed = impute_train_test(train, test)
+# STEP 8: IMPUTE MISSING VALUES
 
-print("\nMISSING VALUES AFTER IMPUTATION")
+train_imputed, test_imputed = impute_train_test(
+    train,
+    test
+)
 
-print("\nTraining missing values:", train_imputed.isnull().sum().sum())
-print("Testing missing values:", test_imputed.isnull().sum().sum())
+#print("\nMISSING VALUES AFTER IMPUTATION")
+#print("Training:", train_imputed.isnull().sum().sum())
+#print("Testing:", test_imputed.isnull().sum().sum())
 
-# Save imputed datasets
-train_imputed.to_csv("data/train_imputed.csv", index=False)
-test_imputed.to_csv("data/test_imputed.csv", index=False)
 
-print("\nIMPUTED DATASETS SAVED SUCCESSFULLY")
+# STEP 9: OUTLIER DETECTION
+
+train_imputed, test_imputed = flag_outliers(
+    train_imputed,
+    test_imputed
+)
+
+
+# STEP 10: SAVE FINAL IMPUTED DATASETS
+
+train_imputed.to_csv(
+    "data/train_imputed.csv",
+    index=False
+)
+
+test_imputed.to_csv(
+    "data/test_imputed.csv",
+    index=False
+)
+
+print("\nFINAL DATASETS SAVED SUCCESSFULLY")
+print("Training: data/train_imputed.csv")
+print("Testing: data/test_imputed.csv")
+
+print("\nOUTLIER FLAG VERIFICATION")
+
+print("Training outlier column:")
+print(train_imputed["is_value_outlier"].value_counts())
+
+print("\nTesting outlier column:")
+print(test_imputed["is_value_outlier"].value_counts())
+
+assert "is_value_outlier" in train_imputed.columns
+assert "is_value_outlier" in test_imputed.columns
+
+assert len(train_imputed) == 9568
+assert len(test_imputed) == 2392
+
+print("\nOUTLIER VERIFICATION PASSED!")
