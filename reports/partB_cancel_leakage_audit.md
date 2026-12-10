@@ -45,3 +45,28 @@ post-outcome information. These features will be used as
 candidates for cancellation-risk modeling.
 
 The test dataset was not used for feature selection or audit.
+
+## Leakage Demonstration: Clean vs Leaky Model
+
+A controlled experiment was conducted using the same stratified
+train-test split (test_size=0.20, random_state=42).
+
+| Model | Features | Test ROC-AUC |
+|---|---|---:|
+| Clean model | 9 candidate features | 0.7539 |
+| Leaky model | 9 candidate features + refund_issued | 0.9958 |
+
+- ROC-AUC inflation from leakage: +0.2419
+- AUC assertions: PASS
+
+### Interpretation
+
+Including refund_issued, a post-outcome feature, artificially
+increased test ROC-AUC from 0.7539 to 0.9958.
+
+This demonstrates how post-outcome information can create
+misleadingly strong model performance.
+
+The leaky model is used for audit demonstration only and must
+not be used for production prediction.
+
