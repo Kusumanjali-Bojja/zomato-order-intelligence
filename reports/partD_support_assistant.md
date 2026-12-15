@@ -134,3 +134,73 @@ support tickets before deployment.
 ### Status
 
 Task 1 — Prompt-engineered Ticket Triage: Completed.
+
+
+## Task D2 — Help Center Retrieval Index
+
+### Dataset
+
+- Source file: `data/help_center.json`
+- Total policy documents: 18
+- Unique policy IDs: 18
+- Maximum original policy text length: 130
+- Maximum indexed text length: 142
+
+### Chunking
+
+- Splitter: RecursiveCharacterTextSplitter
+- Chunk size: 300
+- Chunk overlap: 0
+- Total indexed chunks: 18
+
+All 18 policy documents fit into a single chunk each because their indexed text is shorter than the configured chunk size.
+
+### Embedding Model
+
+- Model: `sentence-transformers/all-MiniLM-L6-v2`
+- Embedding dimension: 384
+- Normalization: L2 unit normalization
+- Maximum deviation from unit norm: 0.0000001192
+
+### Vector Database
+
+- Database: ChromaDB
+- Version: 1.5.9
+- Collection: `zomato_help_center`
+- Similarity metric: Cosine distance
+- Persistent location: `models/support_chroma/`
+- Stored chunks: 18
+
+### Validation Results
+
+| Validation | Result | Status |
+|---|---|---|
+| Source document count | 18 | PASS |
+| Unique policy IDs | 18 | PASS |
+| Indexed chunk count | 18 | PASS |
+| Embedding dimension | 384 | PASS |
+| Unit normalization | 1.19e-07 max deviation | PASS |
+| Chroma stored count | 18 | PASS |
+| Persistent database | Configured | PASS |
+
+### Semantic Retrieval Smoke Test
+
+- Query: `How long does a refund take if an order is cancelled before acceptance?`
+- Expected policy: `ZPOL-RF-02`
+- Retrieved Rank 1: `ZPOL-RF-02`
+- Rank 1 cosine distance: 0.3396
+- Correct policy retrieved at Rank 1: YES
+
+### Conclusion
+
+The Help Center retrieval index was successfully constructed and persisted.
+All core document, embedding, normalization, and storage validations passed.
+The initial semantic retrieval test successfully returned the expected refund policy
+at Rank 1. The index is ready for comparative retrieval evaluation in Task D3.
+
+### Task D2 Artifacts
+
+- `scripts/partD_build_index.py`
+- `models/support_chroma/`
+- `reports/partD_index_validation.json`
+- `reports/partD_support_assistant.md`
