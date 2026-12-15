@@ -204,3 +204,146 @@ at Rank 1. The index is ready for comparative retrieval evaluation in Task D3.
 - `models/support_chroma/`
 - `reports/partD_index_validation.json`
 - `reports/partD_support_assistant.md`
+
+## Task D3 — Retrieval Comparison
+
+### Evaluation Setup
+
+- Golden questions: 16
+- Indexed policies: 18
+- Dense embedding model: `sentence-transformers/all-MiniLM-L6-v2`
+- BM25 tokenizer: lowercase alphanumeric regex tokens
+- Hybrid method: Reciprocal Rank Fusion
+- RRF constant k: 60
+- RRF candidate depth: top 10 per retriever
+- Cross-encoder: `cross-encoder/ms-marco-MiniLM-L-6-v2`
+- Cross-encoder candidates: Hybrid RRF top 10
+- Metrics: Hit@3 and Mean Reciprocal Rank (MRR)
+
+### Aggregate Retrieval Metrics
+
+| Method | Hit@3 | MRR |
+|---|---:|---:|
+| Dense | 0.812 | 0.810 |
+| BM25 | 0.750 | 0.638 |
+| Hybrid_RRF | 0.812 | 0.726 |
+| Hybrid_CrossEncoder | 0.875 | 0.863 |
+
+### Per-Question Ranking Results
+
+| Method | Expected Policy | Ranked Policy IDs | Correct Rank | Hit@3 |
+|---|---|---|---|---:|
+| Dense | ZPOL-RF-01 | ZPOL-RP-09 > ZPOL-RF-01 > ZPOL-PR-02 > ZPOL-RF-03 > ZPOL-PY-02 > ZPOL-RF-02 > ZPOL-QL-02 > ZPOL-DL-02 > ZPOL-RP-07 > ZPOL-SF-01 > ZPOL-QL-01 > ZPOL-PR-01 > ZPOL-AC-01 > ZPOL-SF-02 > ZPOL-DL-01 > ZPOL-PY-01 > ZPOL-GC-04 > ZPOL-AC-02 | 2 | 1 |
+| Dense | ZPOL-RF-02 | ZPOL-RF-02 > ZPOL-RF-03 > ZPOL-PY-01 > ZPOL-RF-01 > ZPOL-RP-07 > ZPOL-RP-09 > ZPOL-AC-01 > ZPOL-PY-02 > ZPOL-DL-01 > ZPOL-DL-02 > ZPOL-GC-04 > ZPOL-SF-02 > ZPOL-QL-01 > ZPOL-PR-02 > ZPOL-PR-01 > ZPOL-QL-02 > ZPOL-SF-01 > ZPOL-AC-02 | 1 | 1 |
+| Dense | ZPOL-RF-03 | ZPOL-RF-03 > ZPOL-RP-07 > ZPOL-RF-02 > ZPOL-RP-09 > ZPOL-QL-01 > ZPOL-QL-02 > ZPOL-RF-01 > ZPOL-PR-02 > ZPOL-SF-02 > ZPOL-DL-02 > ZPOL-PY-01 > ZPOL-PY-02 > ZPOL-PR-01 > ZPOL-DL-01 > ZPOL-AC-01 > ZPOL-SF-01 > ZPOL-AC-02 > ZPOL-GC-04 | 1 | 1 |
+| Dense | ZPOL-DL-01 | ZPOL-QL-01 > ZPOL-RF-03 > ZPOL-RF-01 > ZPOL-RF-02 > ZPOL-RP-09 > ZPOL-DL-01 > ZPOL-PR-02 > ZPOL-RP-07 > ZPOL-PY-02 > ZPOL-QL-02 > ZPOL-SF-02 > ZPOL-DL-02 > ZPOL-PY-01 > ZPOL-GC-04 > ZPOL-PR-01 > ZPOL-SF-01 > ZPOL-AC-01 > ZPOL-AC-02 | 6 | 0 |
+| Dense | ZPOL-DL-02 | ZPOL-SF-01 > ZPOL-PY-02 > ZPOL-SF-02 > ZPOL-QL-01 > ZPOL-DL-02 > ZPOL-RP-07 > ZPOL-AC-02 > ZPOL-QL-02 > ZPOL-RP-09 > ZPOL-DL-01 > ZPOL-PR-02 > ZPOL-RF-01 > ZPOL-RF-02 > ZPOL-RF-03 > ZPOL-PY-01 > ZPOL-PR-01 > ZPOL-AC-01 > ZPOL-GC-04 | 5 | 0 |
+| Dense | ZPOL-PY-01 | ZPOL-PY-01 > ZPOL-PY-02 > ZPOL-RF-02 > ZPOL-RF-01 > ZPOL-DL-01 > ZPOL-RF-03 > ZPOL-AC-01 > ZPOL-PR-01 > ZPOL-DL-02 > ZPOL-SF-02 > ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-SF-01 > ZPOL-PR-02 > ZPOL-GC-04 > ZPOL-AC-02 > ZPOL-QL-02 > ZPOL-QL-01 | 1 | 1 |
+| Dense | ZPOL-PY-02 | ZPOL-PY-02 > ZPOL-PY-01 > ZPOL-RP-09 > ZPOL-PR-02 > ZPOL-PR-01 > ZPOL-GC-04 > ZPOL-RF-02 > ZPOL-DL-01 > ZPOL-SF-02 > ZPOL-RF-03 > ZPOL-RF-01 > ZPOL-DL-02 > ZPOL-RP-07 > ZPOL-QL-02 > ZPOL-SF-01 > ZPOL-QL-01 > ZPOL-AC-01 > ZPOL-AC-02 | 1 | 1 |
+| Dense | ZPOL-AC-01 | ZPOL-AC-01 > ZPOL-RP-07 > ZPOL-AC-02 > ZPOL-RF-02 > ZPOL-RF-03 > ZPOL-PY-01 > ZPOL-RF-01 > ZPOL-SF-01 > ZPOL-GC-04 > ZPOL-PY-02 > ZPOL-SF-02 > ZPOL-DL-01 > ZPOL-PR-01 > ZPOL-DL-02 > ZPOL-PR-02 > ZPOL-RP-09 > ZPOL-QL-02 > ZPOL-QL-01 | 1 | 1 |
+| Dense | ZPOL-AC-02 | ZPOL-AC-02 > ZPOL-SF-02 > ZPOL-DL-02 > ZPOL-PR-01 > ZPOL-SF-01 > ZPOL-PY-01 > ZPOL-RP-07 > ZPOL-AC-01 > ZPOL-RF-02 > ZPOL-DL-01 > ZPOL-RF-01 > ZPOL-QL-02 > ZPOL-PY-02 > ZPOL-RF-03 > ZPOL-PR-02 > ZPOL-GC-04 > ZPOL-RP-09 > ZPOL-QL-01 | 1 | 1 |
+| Dense | ZPOL-QL-01 | ZPOL-QL-01 > ZPOL-RF-03 > ZPOL-RF-01 > ZPOL-RP-07 > ZPOL-RF-02 > ZPOL-QL-02 > ZPOL-DL-02 > ZPOL-PR-01 > ZPOL-RP-09 > ZPOL-GC-04 > ZPOL-DL-01 > ZPOL-PY-02 > ZPOL-PY-01 > ZPOL-SF-01 > ZPOL-SF-02 > ZPOL-AC-01 > ZPOL-PR-02 > ZPOL-AC-02 | 1 | 1 |
+| Dense | ZPOL-QL-02 | ZPOL-QL-02 > ZPOL-QL-01 > ZPOL-RF-03 > ZPOL-RF-01 > ZPOL-PR-02 > ZPOL-RP-07 > ZPOL-SF-02 > ZPOL-PY-02 > ZPOL-RP-09 > ZPOL-RF-02 > ZPOL-GC-04 > ZPOL-PR-01 > ZPOL-DL-02 > ZPOL-AC-02 > ZPOL-SF-01 > ZPOL-PY-01 > ZPOL-AC-01 > ZPOL-DL-01 | 1 | 1 |
+| Dense | ZPOL-PR-01 | ZPOL-PR-01 > ZPOL-GC-04 > ZPOL-RF-02 > ZPOL-PY-02 > ZPOL-DL-01 > ZPOL-RF-03 > ZPOL-QL-02 > ZPOL-DL-02 > ZPOL-RP-09 > ZPOL-RF-01 > ZPOL-AC-02 > ZPOL-SF-02 > ZPOL-PY-01 > ZPOL-RP-07 > ZPOL-QL-01 > ZPOL-PR-02 > ZPOL-AC-01 > ZPOL-SF-01 | 1 | 1 |
+| Dense | ZPOL-GC-04 | ZPOL-DL-01 > ZPOL-SF-02 > ZPOL-PR-01 > ZPOL-RF-03 > ZPOL-AC-02 > ZPOL-RF-01 > ZPOL-DL-02 > ZPOL-RF-02 > ZPOL-AC-01 > ZPOL-GC-04 > ZPOL-PY-01 > ZPOL-RP-07 > ZPOL-PY-02 > ZPOL-SF-01 > ZPOL-QL-01 > ZPOL-PR-02 > ZPOL-RP-09 > ZPOL-QL-02 | 10 | 0 |
+| Dense | ZPOL-RP-07 | ZPOL-RP-07 > ZPOL-AC-01 > ZPOL-RF-03 > ZPOL-RF-02 > ZPOL-RF-01 > ZPOL-DL-01 > ZPOL-PY-01 > ZPOL-DL-02 > ZPOL-PR-01 > ZPOL-AC-02 > ZPOL-RP-09 > ZPOL-QL-01 > ZPOL-SF-02 > ZPOL-QL-02 > ZPOL-PY-02 > ZPOL-GC-04 > ZPOL-PR-02 > ZPOL-SF-01 | 1 | 1 |
+| Dense | ZPOL-RP-09 | ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-PY-01 > ZPOL-RF-02 > ZPOL-DL-02 > ZPOL-SF-02 > ZPOL-DL-01 > ZPOL-RF-01 > ZPOL-PR-02 > ZPOL-PY-02 > ZPOL-RF-03 > ZPOL-QL-01 > ZPOL-PR-01 > ZPOL-GC-04 > ZPOL-AC-01 > ZPOL-QL-02 > ZPOL-SF-01 > ZPOL-AC-02 | 1 | 1 |
+| Dense | ZPOL-PR-02 | ZPOL-PR-02 > ZPOL-PY-02 > ZPOL-RP-09 > ZPOL-QL-01 > ZPOL-DL-01 > ZPOL-SF-02 > ZPOL-SF-01 > ZPOL-RF-02 > ZPOL-QL-02 > ZPOL-DL-02 > ZPOL-RF-01 > ZPOL-RF-03 > ZPOL-PY-01 > ZPOL-PR-01 > ZPOL-GC-04 > ZPOL-RP-07 > ZPOL-AC-01 > ZPOL-AC-02 | 1 | 1 |
+| BM25 | ZPOL-RF-01 | ZPOL-RP-09 > ZPOL-PR-02 > ZPOL-QL-02 > ZPOL-PR-01 > ZPOL-SF-02 > ZPOL-GC-04 > ZPOL-DL-02 > ZPOL-RF-01 > ZPOL-SF-01 > ZPOL-AC-02 > ZPOL-PY-02 > ZPOL-PY-01 > ZPOL-DL-01 > ZPOL-RF-02 > ZPOL-RP-07 > ZPOL-QL-01 > ZPOL-RF-03 > ZPOL-AC-01 | 8 | 0 |
+| BM25 | ZPOL-RF-02 | ZPOL-PY-01 > ZPOL-RF-03 > ZPOL-RF-02 > ZPOL-PR-01 > ZPOL-DL-02 > ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-GC-04 > ZPOL-SF-01 > ZPOL-SF-02 > ZPOL-AC-02 > ZPOL-QL-01 > ZPOL-QL-02 > ZPOL-PR-02 > ZPOL-AC-01 > ZPOL-PY-02 > ZPOL-DL-01 > ZPOL-RF-01 | 3 | 1 |
+| BM25 | ZPOL-RF-03 | ZPOL-RF-03 > ZPOL-PR-02 > ZPOL-RF-02 > ZPOL-SF-01 > ZPOL-AC-02 > ZPOL-DL-02 > ZPOL-GC-04 > ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-QL-02 > ZPOL-PY-01 > ZPOL-RF-01 > ZPOL-DL-01 > ZPOL-SF-02 > ZPOL-QL-01 > ZPOL-PR-01 > ZPOL-AC-01 > ZPOL-PY-02 | 1 | 1 |
+| BM25 | ZPOL-DL-01 | ZPOL-DL-01 > ZPOL-PR-02 > ZPOL-QL-01 > ZPOL-RF-03 > ZPOL-DL-02 > ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-SF-01 > ZPOL-SF-02 > ZPOL-GC-04 > ZPOL-AC-02 > ZPOL-QL-02 > ZPOL-PR-01 > ZPOL-AC-01 > ZPOL-PY-01 > ZPOL-PY-02 > ZPOL-RF-02 > ZPOL-RF-01 | 1 | 1 |
+| BM25 | ZPOL-DL-02 | ZPOL-PY-02 > ZPOL-PY-01 > ZPOL-PR-01 > ZPOL-SF-01 > ZPOL-RF-01 > ZPOL-DL-01 > ZPOL-PR-02 > ZPOL-QL-01 > ZPOL-RF-02 > ZPOL-AC-02 > ZPOL-DL-02 > ZPOL-QL-02 > ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-SF-02 > ZPOL-GC-04 > ZPOL-RF-03 > ZPOL-AC-01 | 11 | 0 |
+| BM25 | ZPOL-PY-01 | ZPOL-PY-01 > ZPOL-RF-01 > ZPOL-RF-02 > ZPOL-SF-01 > ZPOL-QL-02 > ZPOL-RP-09 > ZPOL-DL-02 > ZPOL-RF-03 > ZPOL-PR-01 > ZPOL-DL-01 > ZPOL-AC-02 > ZPOL-RP-07 > ZPOL-PR-02 > ZPOL-SF-02 > ZPOL-QL-01 > ZPOL-GC-04 > ZPOL-PY-02 > ZPOL-AC-01 | 1 | 1 |
+| BM25 | ZPOL-PY-02 | ZPOL-PR-01 > ZPOL-PY-02 > ZPOL-GC-04 > ZPOL-QL-02 > ZPOL-DL-02 > ZPOL-RF-03 > ZPOL-SF-02 > ZPOL-PY-01 > ZPOL-RF-02 > ZPOL-RP-09 > ZPOL-RF-01 > ZPOL-RP-07 > ZPOL-QL-01 > ZPOL-SF-01 > ZPOL-DL-01 > ZPOL-PR-02 > ZPOL-AC-02 > ZPOL-AC-01 | 2 | 1 |
+| BM25 | ZPOL-AC-01 | ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-GC-04 > ZPOL-SF-02 > ZPOL-SF-01 > ZPOL-PR-02 > ZPOL-PR-01 > ZPOL-QL-02 > ZPOL-QL-01 > ZPOL-AC-02 > ZPOL-AC-01 > ZPOL-PY-02 > ZPOL-PY-01 > ZPOL-DL-02 > ZPOL-DL-01 > ZPOL-RF-03 > ZPOL-RF-02 > ZPOL-RF-01 | 11 | 0 |
+| BM25 | ZPOL-AC-02 | ZPOL-AC-02 > ZPOL-PR-01 > ZPOL-QL-02 > ZPOL-RF-02 > ZPOL-DL-02 > ZPOL-DL-01 > ZPOL-SF-02 > ZPOL-SF-01 > ZPOL-PY-01 > ZPOL-RF-01 > ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-PR-02 > ZPOL-GC-04 > ZPOL-QL-01 > ZPOL-RF-03 > ZPOL-AC-01 > ZPOL-PY-02 | 1 | 1 |
+| BM25 | ZPOL-QL-01 | ZPOL-PY-01 > ZPOL-RF-01 > ZPOL-QL-02 > ZPOL-PR-01 > ZPOL-SF-01 > ZPOL-AC-02 > ZPOL-DL-02 > ZPOL-DL-01 > ZPOL-RF-02 > ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-PR-02 > ZPOL-SF-02 > ZPOL-GC-04 > ZPOL-QL-01 > ZPOL-RF-03 > ZPOL-AC-01 > ZPOL-PY-02 | 15 | 0 |
+| BM25 | ZPOL-QL-02 | ZPOL-PR-01 > ZPOL-QL-02 > ZPOL-DL-02 > ZPOL-RF-02 > ZPOL-AC-02 > ZPOL-GC-04 > ZPOL-QL-01 > ZPOL-DL-01 > ZPOL-SF-02 > ZPOL-SF-01 > ZPOL-PY-01 > ZPOL-RF-01 > ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-PR-02 > ZPOL-RF-03 > ZPOL-AC-01 > ZPOL-PY-02 | 2 | 1 |
+| BM25 | ZPOL-PR-01 | ZPOL-PR-01 > ZPOL-AC-02 > ZPOL-QL-02 > ZPOL-DL-02 > ZPOL-RF-02 > ZPOL-GC-04 > ZPOL-QL-01 > ZPOL-RF-03 > ZPOL-PY-01 > ZPOL-SF-02 > ZPOL-DL-01 > ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-PR-02 > ZPOL-SF-01 > ZPOL-PY-02 > ZPOL-AC-01 > ZPOL-RF-01 | 1 | 1 |
+| BM25 | ZPOL-GC-04 | ZPOL-GC-04 > ZPOL-PY-02 > ZPOL-RP-09 > ZPOL-PR-01 > ZPOL-RP-07 > ZPOL-PR-02 > ZPOL-AC-01 > ZPOL-AC-02 > ZPOL-QL-01 > ZPOL-SF-02 > ZPOL-PY-01 > ZPOL-RF-03 > ZPOL-QL-02 > ZPOL-SF-01 > ZPOL-RF-01 > ZPOL-DL-02 > ZPOL-DL-01 > ZPOL-RF-02 | 1 | 1 |
+| BM25 | ZPOL-RP-07 | ZPOL-RP-07 > ZPOL-PY-02 > ZPOL-SF-02 > ZPOL-GC-04 > ZPOL-RF-01 > ZPOL-RP-09 > ZPOL-DL-02 > ZPOL-PY-01 > ZPOL-PR-01 > ZPOL-AC-01 > ZPOL-QL-02 > ZPOL-DL-01 > ZPOL-RF-02 > ZPOL-PR-02 > ZPOL-AC-02 > ZPOL-QL-01 > ZPOL-SF-01 > ZPOL-RF-03 | 1 | 1 |
+| BM25 | ZPOL-RP-09 | ZPOL-PY-02 > ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-PR-02 > ZPOL-SF-02 > ZPOL-GC-04 > ZPOL-PR-01 > ZPOL-QL-02 > ZPOL-QL-01 > ZPOL-SF-01 > ZPOL-AC-02 > ZPOL-AC-01 > ZPOL-PY-01 > ZPOL-DL-02 > ZPOL-DL-01 > ZPOL-RF-03 > ZPOL-RF-02 > ZPOL-RF-01 | 2 | 1 |
+| BM25 | ZPOL-PR-02 | ZPOL-PR-02 > ZPOL-PY-02 > ZPOL-PY-01 > ZPOL-GC-04 > ZPOL-RP-07 > ZPOL-RF-03 > ZPOL-QL-02 > ZPOL-RF-02 > ZPOL-DL-02 > ZPOL-QL-01 > ZPOL-SF-01 > ZPOL-DL-01 > ZPOL-RP-09 > ZPOL-PR-01 > ZPOL-RF-01 > ZPOL-SF-02 > ZPOL-AC-02 > ZPOL-AC-01 | 1 | 1 |
+| Hybrid_RRF | ZPOL-RF-01 | ZPOL-RP-09 > ZPOL-PR-02 > ZPOL-RF-01 > ZPOL-QL-02 > ZPOL-DL-02 > ZPOL-SF-01 > ZPOL-RF-03 > ZPOL-PR-01 > ZPOL-PY-02 > ZPOL-SF-02 | 3 | 1 |
+| Hybrid_RRF | ZPOL-RF-02 | ZPOL-RF-02 > ZPOL-PY-01 > ZPOL-RF-03 > ZPOL-RP-07 > ZPOL-RP-09 > ZPOL-DL-02 > ZPOL-RF-01 > ZPOL-PR-01 > ZPOL-AC-01 > ZPOL-PY-02 | 1 | 1 |
+| Hybrid_RRF | ZPOL-RF-03 | ZPOL-RF-03 > ZPOL-RF-02 > ZPOL-PR-02 > ZPOL-RP-07 > ZPOL-RP-09 > ZPOL-QL-02 > ZPOL-DL-02 > ZPOL-SF-01 > ZPOL-QL-01 > ZPOL-AC-02 | 1 | 1 |
+| Hybrid_RRF | ZPOL-DL-01 | ZPOL-QL-01 > ZPOL-RF-03 > ZPOL-DL-01 > ZPOL-PR-02 > ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-RF-01 > ZPOL-RF-02 > ZPOL-DL-02 > ZPOL-SF-01 | 3 | 1 |
+| Hybrid_RRF | ZPOL-DL-02 | ZPOL-PY-02 > ZPOL-SF-01 > ZPOL-QL-01 > ZPOL-DL-01 > ZPOL-AC-02 > ZPOL-PY-01 > ZPOL-SF-02 > ZPOL-PR-01 > ZPOL-DL-02 > ZPOL-RF-01 | 9 | 0 |
+| Hybrid_RRF | ZPOL-PY-01 | ZPOL-PY-01 > ZPOL-RF-01 > ZPOL-RF-02 > ZPOL-RF-03 > ZPOL-DL-01 > ZPOL-DL-02 > ZPOL-PR-01 > ZPOL-PY-02 > ZPOL-SF-01 > ZPOL-QL-02 | 1 | 1 |
+| Hybrid_RRF | ZPOL-PY-02 | ZPOL-PY-02 > ZPOL-PR-01 > ZPOL-GC-04 > ZPOL-PY-01 > ZPOL-RP-09 > ZPOL-RF-03 > ZPOL-RF-02 > ZPOL-SF-02 > ZPOL-PR-02 > ZPOL-QL-02 | 1 | 1 |
+| Hybrid_RRF | ZPOL-AC-01 | ZPOL-RP-07 > ZPOL-GC-04 > ZPOL-AC-02 > ZPOL-SF-01 > ZPOL-AC-01 > ZPOL-RP-09 > ZPOL-RF-02 > ZPOL-SF-02 > ZPOL-RF-03 > ZPOL-PY-01 | 5 | 0 |
+| Hybrid_RRF | ZPOL-AC-02 | ZPOL-AC-02 > ZPOL-PR-01 > ZPOL-DL-02 > ZPOL-SF-02 > ZPOL-RF-02 > ZPOL-SF-01 > ZPOL-PY-01 > ZPOL-DL-01 > ZPOL-QL-02 > ZPOL-RP-07 | 1 | 1 |
+| Hybrid_RRF | ZPOL-QL-01 | ZPOL-RF-01 > ZPOL-QL-02 > ZPOL-PR-01 > ZPOL-RF-02 > ZPOL-DL-02 > ZPOL-RP-09 > ZPOL-QL-01 > ZPOL-PY-01 > ZPOL-RF-03 > ZPOL-RP-07 | 7 | 0 |
+| Hybrid_RRF | ZPOL-QL-02 | ZPOL-QL-02 > ZPOL-QL-01 > ZPOL-RF-02 > ZPOL-SF-02 > ZPOL-PR-01 > ZPOL-RF-03 > ZPOL-DL-02 > ZPOL-RF-01 > ZPOL-PR-02 > ZPOL-AC-02 | 1 | 1 |
+| Hybrid_RRF | ZPOL-PR-01 | ZPOL-PR-01 > ZPOL-GC-04 > ZPOL-RF-02 > ZPOL-QL-02 > ZPOL-DL-02 > ZPOL-RF-03 > ZPOL-AC-02 > ZPOL-PY-02 > ZPOL-DL-01 > ZPOL-QL-01 | 1 | 1 |
+| Hybrid_RRF | ZPOL-GC-04 | ZPOL-PR-01 > ZPOL-GC-04 > ZPOL-SF-02 > ZPOL-AC-02 > ZPOL-AC-01 > ZPOL-DL-01 > ZPOL-PY-02 > ZPOL-RP-09 > ZPOL-RF-03 > ZPOL-RP-07 | 2 | 1 |
+| Hybrid_RRF | ZPOL-RP-07 | ZPOL-RP-07 > ZPOL-RF-01 > ZPOL-AC-01 > ZPOL-PY-01 > ZPOL-DL-02 > ZPOL-PR-01 > ZPOL-PY-02 > ZPOL-RF-03 > ZPOL-SF-02 > ZPOL-RF-02 | 1 | 1 |
+| Hybrid_RRF | ZPOL-RP-09 | ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-PY-02 > ZPOL-SF-02 > ZPOL-PR-02 > ZPOL-PY-01 > ZPOL-RF-02 > ZPOL-DL-02 > ZPOL-GC-04 > ZPOL-DL-01 | 1 | 1 |
+| Hybrid_RRF | ZPOL-PR-02 | ZPOL-PR-02 > ZPOL-PY-02 > ZPOL-QL-01 > ZPOL-QL-02 > ZPOL-RF-02 > ZPOL-DL-02 > ZPOL-RP-09 > ZPOL-PY-01 > ZPOL-GC-04 > ZPOL-DL-01 | 1 | 1 |
+| Hybrid_CrossEncoder | ZPOL-RF-01 | ZPOL-RP-09 > ZPOL-RF-03 > ZPOL-PY-02 > ZPOL-DL-02 > ZPOL-PR-01 > ZPOL-PR-02 > ZPOL-RF-01 > ZPOL-SF-02 > ZPOL-QL-02 > ZPOL-SF-01 | 7 | 0 |
+| Hybrid_CrossEncoder | ZPOL-RF-02 | ZPOL-RF-02 > ZPOL-PY-01 > ZPOL-RF-03 > ZPOL-RP-07 > ZPOL-AC-01 > ZPOL-RF-01 > ZPOL-DL-02 > ZPOL-PY-02 > ZPOL-RP-09 > ZPOL-PR-01 | 1 | 1 |
+| Hybrid_CrossEncoder | ZPOL-RF-03 | ZPOL-RF-02 > ZPOL-RF-03 > ZPOL-RP-07 > ZPOL-RP-09 > ZPOL-QL-02 > ZPOL-PR-02 > ZPOL-QL-01 > ZPOL-DL-02 > ZPOL-AC-02 > ZPOL-SF-01 | 2 | 1 |
+| Hybrid_CrossEncoder | ZPOL-DL-01 | ZPOL-DL-01 > ZPOL-QL-01 > ZPOL-RF-01 > ZPOL-RP-07 > ZPOL-RF-03 > ZPOL-RF-02 > ZPOL-DL-02 > ZPOL-RP-09 > ZPOL-PR-02 > ZPOL-SF-01 | 1 | 1 |
+| Hybrid_CrossEncoder | ZPOL-DL-02 | ZPOL-PY-02 > ZPOL-SF-02 > ZPOL-SF-01 > ZPOL-DL-01 > ZPOL-QL-01 > ZPOL-DL-02 > ZPOL-RF-01 > ZPOL-PR-01 > ZPOL-AC-02 > ZPOL-PY-01 | 6 | 0 |
+| Hybrid_CrossEncoder | ZPOL-PY-01 | ZPOL-PY-01 > ZPOL-PY-02 > ZPOL-RF-01 > ZPOL-RF-02 > ZPOL-PR-01 > ZPOL-RF-03 > ZPOL-DL-02 > ZPOL-SF-01 > ZPOL-DL-01 > ZPOL-QL-02 | 1 | 1 |
+| Hybrid_CrossEncoder | ZPOL-PY-02 | ZPOL-PY-02 > ZPOL-PY-01 > ZPOL-RF-02 > ZPOL-GC-04 > ZPOL-RF-03 > ZPOL-RP-09 > ZPOL-PR-01 > ZPOL-PR-02 > ZPOL-SF-02 > ZPOL-QL-02 | 1 | 1 |
+| Hybrid_CrossEncoder | ZPOL-AC-01 | ZPOL-AC-01 > ZPOL-PY-01 > ZPOL-RP-09 > ZPOL-RF-02 > ZPOL-SF-02 > ZPOL-RF-03 > ZPOL-RP-07 > ZPOL-AC-02 > ZPOL-SF-01 > ZPOL-GC-04 | 1 | 1 |
+| Hybrid_CrossEncoder | ZPOL-AC-02 | ZPOL-AC-02 > ZPOL-PR-01 > ZPOL-DL-02 > ZPOL-PY-01 > ZPOL-DL-01 > ZPOL-QL-02 > ZPOL-RP-07 > ZPOL-SF-02 > ZPOL-RF-02 > ZPOL-SF-01 | 1 | 1 |
+| Hybrid_CrossEncoder | ZPOL-QL-01 | ZPOL-QL-01 > ZPOL-RF-02 > ZPOL-RP-07 > ZPOL-PY-01 > ZPOL-RF-03 > ZPOL-RF-01 > ZPOL-DL-02 > ZPOL-RP-09 > ZPOL-QL-02 > ZPOL-PR-01 | 1 | 1 |
+| Hybrid_CrossEncoder | ZPOL-QL-02 | ZPOL-QL-02 > ZPOL-QL-01 > ZPOL-RF-03 > ZPOL-SF-02 > ZPOL-AC-02 > ZPOL-DL-02 > ZPOL-RF-02 > ZPOL-PR-01 > ZPOL-PR-02 > ZPOL-RF-01 | 1 | 1 |
+| Hybrid_CrossEncoder | ZPOL-PR-01 | ZPOL-PR-01 > ZPOL-PY-02 > ZPOL-RF-03 > ZPOL-RF-02 > ZPOL-DL-02 > ZPOL-AC-02 > ZPOL-GC-04 > ZPOL-DL-01 > ZPOL-QL-02 > ZPOL-QL-01 | 1 | 1 |
+| Hybrid_CrossEncoder | ZPOL-GC-04 | ZPOL-GC-04 > ZPOL-RF-03 > ZPOL-AC-01 > ZPOL-DL-01 > ZPOL-PR-01 > ZPOL-AC-02 > ZPOL-SF-02 > ZPOL-PY-02 > ZPOL-RP-07 > ZPOL-RP-09 | 1 | 1 |
+| Hybrid_CrossEncoder | ZPOL-RP-07 | ZPOL-RP-07 > ZPOL-RF-03 > ZPOL-PR-01 > ZPOL-RF-02 > ZPOL-RF-01 > ZPOL-SF-02 > ZPOL-PY-01 > ZPOL-DL-02 > ZPOL-PY-02 > ZPOL-AC-01 | 1 | 1 |
+| Hybrid_CrossEncoder | ZPOL-RP-09 | ZPOL-RP-09 > ZPOL-RP-07 > ZPOL-SF-02 > ZPOL-RF-02 > ZPOL-DL-01 > ZPOL-PY-01 > ZPOL-DL-02 > ZPOL-PR-02 > ZPOL-GC-04 > ZPOL-PY-02 | 1 | 1 |
+| Hybrid_CrossEncoder | ZPOL-PR-02 | ZPOL-PR-02 > ZPOL-PY-02 > ZPOL-RP-09 > ZPOL-RF-02 > ZPOL-DL-01 > ZPOL-PY-01 > ZPOL-QL-01 > ZPOL-QL-02 > ZPOL-DL-02 > ZPOL-GC-04 | 1 | 1 |
+
+
+### Failure Analysis 1 — Customer Language and Vocabulary Mismatch
+
+The query "The delivery partner is not picking up calls" expects policy
+`ZPOL-DL-02`. However, Dense retrieval ranked it 5th, BM25 ranked it
+11th, Hybrid RRF ranked it 9th, and Hybrid CrossEncoder ranked it 6th.
+
+This demonstrates that a customer may describe a delivery-support issue
+using everyday language that differs from the wording used in the policy.
+Combining semantic and lexical retrieval did not fully resolve this
+mismatch in this example.
+
+**Proposed improvement:** Add representative customer paraphrases to
+retrieval evaluation and use policy-category metadata or targeted query
+expansion to improve delivery-support matching.
+
+**Remaining limitation:** Unseen paraphrases and ambiguous customer
+descriptions may still rank the correct policy below the top results.
+
+### Failure Analysis 2 — Exact Policy-ID Lookup
+
+The query "What does ZPOL-GC-04 say?" expects policy `ZPOL-GC-04`,
+but Dense retrieval ranked the correct policy 10th. This is an exact
+identifier lookup rather than a natural-language semantic question.
+
+The result shows that embedding similarity alone may not prioritize
+an exact policy code, because the code carries little natural-language
+meaning.
+
+**Proposed improvement:** Add an exact policy-ID detection and lookup
+step before semantic retrieval. If a valid ID is present, retrieve the
+matching policy directly; otherwise use the normal retrieval pipeline.
+
+**Remaining limitation:** Typographical errors, incomplete IDs, and
+identifiers absent from the policy index still require fallback retrieval
+or clarification.
+
+### Conclusion
+
+Four retrieval strategies were evaluated using the same 16 golden questions and 18 indexed policies. Hit@3 and MRR measure top-three relevance and ranking quality.
+
+The aggregate results show the relative performance of dense semantic search, BM25, Hybrid RRF, and cross-encoder reranking. The per-question table supports inspection of individual retrieval successes and failures.
+
+### Task D3 Artifacts
+
+- `scripts/partD_retrieval_comparison.py`
+- `reports/partD_retrieval_comparison.csv`
+- `reports/partD_retrieval_metrics.json`
+- `reports/partD_support_assistant.md`
