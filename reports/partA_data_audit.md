@@ -31,6 +31,18 @@ Final cleaned dataset: **11,960 records**.
 
 All cleaning assertions passed.
 
+### Cleaning-stage verification
+
+| Step | Description | Rows | Missing cells |
+|---|---|---:|---:|
+| Raw | Original dataset | 12400 | 1245 |
+| Step 1 | Removed exact duplicate rows | 12000 | 1200 |
+| Step 2 | Standardised strings, city names and weather | 12000 | 1440 |
+| Step 3 | Converted order values and timestamps | 12000 | 1440 |
+| Step 4 | Removed zero-item and negative-distance rows | 11960 | 1437 |
+
+All five stages match the reference counts. Missing values increase during standardization because literal NA weather values are converted to actual missing values.
+
 ## 3. Train-Test Split
 
 The cleaned dataset was split using an 80:20 ratio.
@@ -111,6 +123,28 @@ Delivery times were analysed by city and weather category.
 The mean delivery time was higher under heavy rain than under clear weather in all five cities.
 
 The highest heavy-rain city average was observed in Pune at approximately 67.69 minutes.
+
+#### Complete city-weather grouped statistics
+
+| City      | Weather    |   Mean delivery time (min) |   Order count |   Cancellation rate (%) |
+|:----------|:-----------|---------------------------:|--------------:|------------------------:|
+| Bengaluru | clear      |                    51.6830 |          1332 |                  5.9309 |
+| Bengaluru | heavy_rain |                    65.6164 |           140 |                 16.4286 |
+| Bengaluru | rain       |                    57.9879 |           420 |                  5.2381 |
+| Delhi     | clear      |                    51.3877 |          1304 |                  5.2147 |
+| Delhi     | heavy_rain |                    64.7141 |           149 |                 13.4228 |
+| Delhi     | rain       |                    57.2132 |           409 |                  4.6455 |
+| Hyderabad | clear      |                    51.4180 |          1249 |                  5.6845 |
+| Hyderabad | heavy_rain |                    65.8387 |           119 |                 11.7647 |
+| Hyderabad | rain       |                    56.6504 |           365 |                  6.3014 |
+| Mumbai    | clear      |                    51.4955 |          1502 |                  7.3236 |
+| Mumbai    | heavy_rain |                    64.6113 |           186 |                 13.4409 |
+| Mumbai    | rain       |                    58.1499 |           431 |                  7.4246 |
+| Pune      | clear      |                    51.6214 |          1372 |                  5.1020 |
+| Pune      | heavy_rain |                    67.6938 |           162 |                 16.0494 |
+| Pune      | rain       |                    57.2152 |           428 |                  5.6075 |
+
+All 15 groups account for the complete 9,568-row imputed training dataset. Statistics are calculated after validated restaurant and customer joins.
 
 ### 7.2 Percentage of Orders Taking More Than 60 Minutes
 

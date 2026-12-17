@@ -14,8 +14,8 @@ def missing_count(df):
 
 
 def write_cleaning_log(step, description, df):
-    """Write the row count and missing-value count to the audit report."""
-    with open("reports/partA_data_audit.md", "a", encoding="utf-8") as file:
+    """Write the row count and missing-value count to the cleaning log."""
+    with open("reports/partA_cleaning_log.md", "a", encoding="utf-8") as file:
         file.write(
             f"| {step} | {description} | {len(df)} | "
             f"{missing_count(df)} |\n"
@@ -34,8 +34,8 @@ def clean_orders(df):
 
     df = df.copy()
 
-    # Create or reset the audit report
-    with open("reports/partA_data_audit.md", "w", encoding="utf-8") as file:
+    # Create or reset the cleaning-stage log
+    with open("reports/partA_cleaning_log.md", "w", encoding="utf-8") as file:
         file.write("# Part A - Data Foundation and Statistical Audit\n\n")
         file.write("## Cleaning step log\n\n")
         file.write(

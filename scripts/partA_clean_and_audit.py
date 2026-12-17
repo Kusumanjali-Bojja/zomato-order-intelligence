@@ -3,8 +3,7 @@ import pandas as pd
 from sklearn.model_selection import train_test_split
 from src.cleaning import (
     clean_orders,
-    impute_train_test,
-    flag_outliers
+    impute_train_test
 )
 
 # Step 1: Load the original dataset
@@ -159,7 +158,8 @@ merged_df = train_imputed.merge(
     on="restaurant_id",
     how="left",
     indicator="_merge_restaurant",
-    suffixes=("", "_restaurant")
+    suffixes=("", "_restaurant"),
+    validate="many_to_one"
 )
 
 # Merge with customers
@@ -168,7 +168,8 @@ merged_df = merged_df.merge(
     on="customer_id",
     how="left",
     indicator="_merge_customer",
-    suffixes=("", "_customer")
+    suffixes=("", "_customer"),
+    validate="many_to_one"
 )
 
 # Display merge results
@@ -183,6 +184,8 @@ print(merged_df["_merge_customer"].value_counts())
 # Verify that every order found a matching record
 assert (merged_df["_merge_restaurant"] == "both").all()
 assert (merged_df["_merge_customer"] == "both").all()
+assert len(merged_df) == len(train_imputed)
+assert merged_df["order_id"].is_unique
 
 print("\nMERGE VERIFICATION PASSED!")
 print("Merged training rows:", len(merged_df))
@@ -192,7 +195,7 @@ print("Merged training rows:", len(merged_df))
 print("\nPANDAS GROUPED ANALYSIS")
 
 # Group by city and weather
-grouped_analysis = train_imputed.groupby(
+grouped_analysis = merged_df.groupby(
     ["city", "weather"]
 ).agg(
     mean_delivery_time=("delivery_time_min", "mean"),
@@ -204,7 +207,7 @@ print("\nCITY AND WEATHER ANALYSIS:")
 print(grouped_analysis.round(3))
 
 # Calculate percentage of orders above 60 minutes by city
-city_slow_delivery = train_imputed.groupby("city").agg(
+city_slow_delivery = merged_df.groupby("city").agg(
     total_orders=("delivery_time_min", "count"),
     orders_above_60=("delivery_time_min", lambda x: (x > 60).sum())
 )
@@ -290,7 +293,7 @@ print("\nMATRIX SHAPE VERIFICATION PASSED!")
 
 # STEP 13: VERIFY NUMPY MATRIX WITH PANDAS
 
-pandas_matrix = train_imputed.pivot_table(
+pandas_matrix = merged_df.pivot_table(
     index="city",
     columns="weather",
     values="delivery_time_min",
