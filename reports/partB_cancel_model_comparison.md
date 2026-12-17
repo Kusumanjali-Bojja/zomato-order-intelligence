@@ -1,62 +1,57 @@
+# Part B - Cancellation Model Comparison
 
-# Part B - Task 21: Cancellation Model Comparison
+## Task 21 - Model Comparison
 
-## Dataset
+### Evaluation Protocol
 
-- Training rows: 9568
-- Validation rows: 1914
-- Test rows: 2392
-- Target: cancelled
-- Test set: same 2,392 orders for all models
+- Identical held-out test set: 2,392 orders.
+- Positive cases: 157.
+- Same fitted Stage 2 preprocessing.
+- Classical threshold selected by training OOF cost.
+- Neural threshold selected by validation cost.
+- Both thresholds fixed before test evaluation.
+- False negative cost: INR 120.
+- False positive cost: INR 15.
+- No model fitting or threshold tuning on test data.
 
-## Business Cost
+### Test Results
 
-- False Negative cost: INR 120
-- False Positive cost: INR 15
-- Cost per 1000 orders = (FN x 120 + FP x 15) / N x 1000
+| Metric | Logistic Regression | Neural Network |
+|---|---:|---:|
+| Threshold | 0.100000 | 0.710000 |
+| PR-AUC | 0.331291 | 0.307021 |
+| ROC-AUC | 0.808783 | 0.794591 |
+| Accuracy | 0.832358 | 0.891722 |
+| Precision | 0.220183 | 0.297619 |
+| Recall | 0.611465 | 0.477707 |
+| F1-score | 0.323777 | 0.366748 |
+| Cost per 1,000 orders (INR) | 5192.307692 | 5223.662207 |
 
-## Threshold Selection
+### Confusion Matrices
 
-| Model | Threshold | Selection Method |
-|---|---:|---|
-| Logistic Regression | 0.10 | Saved 5-fold OOF training cost-minimization threshold |
-| XGBoost | 0.60 | Validation split cost minimization |
-| Neural Network | 0.69 | Task 20 validation split cost minimization |
+| Outcome | Logistic Regression | Neural Network |
+|---|---:|---:|
+| TN | 1895 | 2058 |
+| FP | 340 | 177 |
+| FN | 61 | 82 |
+| TP | 96 | 75 |
 
-Test data was not used to select thresholds.
+### Operating Cost Comparison
 
-## Test Results
+- Neural minus classical cost per 1,000: INR 31.354515
+- Neural minus classical PR-AUC: -0.024270
 
-|                     |   PR-AUC |   Precision |   Recall |        TN |       FP |      FN |      TP |   Cost INR per 1000 |   Threshold |
-|:--------------------|---------:|------------:|---------:|----------:|---------:|--------:|--------:|--------------------:|------------:|
-| Logistic Regression |   0.3308 |      0.2210 |   0.6178 | 1893.0000 | 342.0000 | 60.0000 | 97.0000 |           5154.6823 |      0.1000 |
-| XGBoost             |   0.3256 |      0.2368 |   0.5414 | 1961.0000 | 274.0000 | 72.0000 | 85.0000 |           5330.2676 |      0.6000 |
-| Neural Network      |   0.3398 |      0.2761 |   0.5223 | 2020.0000 | 215.0000 | 75.0000 | 82.0000 |           5110.7860 |      0.6900 |
+### Recommendation
 
-## Confusion Matrix Counts
+Retain Logistic Regression as the production model selected by Stage 2 training-only cross-validation. On the shared test set, Logistic Regression achieves PR-AUC 0.3313, accuracy 0.8324, and cost INR 5192.31 per 1,000 orders. The neural challenger achieves PR-AUC 0.3070, accuracy 0.8917, and cost INR 5223.66. Logistic Regression has the lower observed operating cost. Logistic Regression offers simpler coefficient interpretation and deployment. Treat the test comparison as retrospective evidence, not a new model-selection procedure. Any production switch requires confirmation using independent validation data.
 
-| Model | TN | FP | FN | TP |
-|---|---:|---:|---:|---:|
-| Logistic Regression | 1893 | 342 | 60 | 97 |
-| XGBoost | 1961 | 274 | 72 | 85 |
-| Neural Network | 2020 | 215 | 75 | 82 |
+Word count: 81
 
-## Methodological Notes
+### Limitations
 
-- All models are evaluated on the same held-out test orders.
-- PR-AUC is computed from predicted probabilities.
-- Precision, recall, and business cost use each model's training-derived threshold.
-- Logistic Regression uses the feature set and preprocessing from the threshold-tuning script.
-- XGBoost uses the saved Task 16 pipeline.
-- Neural Network uses the Task 20 saved checkpoint.
-- XGBoost threshold selection uses a validation subset with a model fitted only on the remaining training subset.
-- The neural checkpoint was selected using Task 20 validation PR-AUC; its threshold is selected on that same validation subset.
-- Logistic Regression and XGBoost final models use all training rows. The neural checkpoint was trained on the Task 20 training subset.
-
-## Recommendation
-
-Choose the model with the best test business cost while considering PR-AUC, recall, precision, interpretability, and operating complexity.
-
-Logistic Regression is easier to explain and maintain. XGBoost can capture nonlinear patterns but has greater model complexity. The neural network adds training and deployment complexity and should be preferred only if its measured results justify that added burden.
-
-Final model selection should be based on the measured results above, not accuracy alone.
+- Neural validation was reused for early stopping and threshold selection.
+- Fitted preprocessing includes neural validation rows.
+- The classical and neural fitting budgets differ.
+- The test set was evaluated in earlier project runs.
+- The current comparison is an audit re-evaluation.
+- Production model and threshold remain unchanged.

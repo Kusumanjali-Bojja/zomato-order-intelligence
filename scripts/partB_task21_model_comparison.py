@@ -1,515 +1,622 @@
 
-from pathlib import Path
-import json
-import copy
-import __main__
+"""Task 21: compare locked classical and neural models on test data."""
 
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import joblib
 import numpy as np
 import pandas as pd
-import joblib
 import torch
-import torch.nn as nn
 
-from sklearn.base import clone
-from sklearn.model_selection import train_test_split
-from sklearn.pipeline import Pipeline
-from sklearn.compose import ColumnTransformer
-from sklearn.preprocessing import StandardScaler, OneHotEncoder
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     average_precision_score,
-    precision_score,
-    recall_score,
-    confusion_matrix,
+    roc_auc_score,
+    accuracy_score,
 )
-
-
-# ============================================================
-# 1. PATHS AND CONFIGURATION
-# ============================================================
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
-TRAIN_PATH = ROOT / "data" / "train_imputed.csv"
-TEST_PATH = ROOT / "data" / "test_imputed.csv"
+from src.cancel_mlp import CancelRiskMLP
 
-XGB_PATH = ROOT / "models" / "cancel_pipeline.joblib"
-MLP_PATH = ROOT / "models" / "cancel_mlp.pt"
-LOGISTIC_THRESHOLD_PATH = ROOT / "models" / "cancel_threshold.json"
-
-REPORT_PATH = ROOT / "reports" / "partB_cancel_model_comparison.md"
-
-FN_COST = 120
-FP_COST = 15
-
-VALIDATION_SIZE = 0.20
-RANDOM_STATE = 42
-
-
-# ============================================================
-# 2. LOAD DATA
-# ============================================================
-
-train_df = pd.read_csv(TRAIN_PATH)
-test_df = pd.read_csv(TEST_PATH)
-
-y_train = train_df["cancelled"].astype(int)
-y_test = test_df["cancelled"].astype(int)
-
-X_train_raw = train_df.drop(columns=["cancelled"])
-X_test_raw = test_df.drop(columns=["cancelled"])
-
-assert len(X_test_raw) == 2392
-
-train_indices, val_indices = train_test_split(
-    np.arange(len(train_df)),
-    test_size=VALIDATION_SIZE,
-    random_state=RANDOM_STATE,
-    stratify=y_train,
+from scripts.partB_cancel_neural_network import (
+    transform_features,
 )
 
-print("TRAIN ROWS:", len(train_df))
-print("VALIDATION ROWS:", len(val_indices))
-print("TEST ROWS:", len(test_df))
+from scripts.partB_neural_threshold_tuning import (
+    predict_probabilities,
+    evaluate_threshold,
+)
+
+PIPELINE_PATH = ROOT / "models/cancel_pipeline.joblib"
+CLASSICAL_THRESHOLD_PATH = ROOT / "models/cancel_threshold.json"
+
+NEURAL_PATH = ROOT / "models/cancel_mlp.pt"
+NEURAL_METRICS_PATH = ROOT / "reports/partB_neural_metrics.json"
+
+NEURAL_THRESHOLD_PATH = (
+    ROOT / "reports/partB_neural_threshold_metrics.json"
+)
+
+CLASSICAL_METRICS_PATH = (
+    ROOT / "reports/partB_cancel_threshold_metrics.json"
+)
+
+TRAIN_PATH = ROOT / "data/train.csv"
+TEST_PATH = ROOT / "data/test.csv"
+
+REPORT_PATH = ROOT / "reports/partB_neural_challenger.md"
+
+COMPARISON_PATH = (
+    ROOT / "reports/partB_cancel_model_comparison.md"
+)
+
+OUTPUT_PATH = (
+    ROOT / "reports/partB_neural_comparison_metrics.json"
+)
+
+MARKER = "## Task 21 - Model Comparison"
 
 
-# ============================================================
-# 3. BUSINESS METRICS
-# ============================================================
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
-def calculate_metrics(y_true, probabilities, threshold):
 
-    predictions = (probabilities >= threshold).astype(int)
-
-    tn, fp, fn, tp = confusion_matrix(
-        y_true,
-        predictions,
-        labels=[0, 1],
-    ).ravel()
-
-    precision = precision_score(
-        y_true,
-        predictions,
-        zero_division=0,
+def load_json(path):
+    return json.loads(
+        path.read_text(encoding="utf-8")
     )
 
-    recall = recall_score(
-        y_true,
-        predictions,
-        zero_division=0,
-    )
 
-    pr_auc = average_precision_score(
+def calculate_metrics(
+    name,
+    y_true,
+    probabilities,
+    threshold,
+):
+
+    result = evaluate_threshold(
         y_true,
         probabilities,
+        threshold,
     )
 
-    total_cost = FN_COST * fn + FP_COST * fp
+    predictions = (
+        probabilities >= threshold
+    ).astype(int)
 
-    cost_per_1000 = (
-        total_cost / len(y_true)
-    ) * 1000
+    result.update({
+        "model": name,
+        "pr_auc": float(
+            average_precision_score(
+                y_true,
+                probabilities,
+            )
+        ),
+        "roc_auc": float(
+            roc_auc_score(
+                y_true,
+                probabilities,
+            )
+        ),
+        "accuracy": float(
+            accuracy_score(
+                y_true,
+                predictions,
+            )
+        ),
+    })
 
-    return {
-        "PR-AUC": float(pr_auc),
-        "Precision": float(precision),
-        "Recall": float(recall),
-        "TN": int(tn),
-        "FP": int(fp),
-        "FN": int(fn),
-        "TP": int(tp),
-        "Cost INR per 1000": float(cost_per_1000),
-        "Threshold": float(threshold),
+    return result
+
+
+def main():
+
+    torch.set_num_threads(1)
+    torch.manual_seed(42)
+
+    print("=" * 65)
+    print("TASK 21 - CLASSICAL VS NEURAL COMPARISON")
+    print("=" * 65)
+
+    protected_paths = [
+        PIPELINE_PATH,
+        CLASSICAL_THRESHOLD_PATH,
+        NEURAL_PATH,
+        NEURAL_METRICS_PATH,
+        NEURAL_THRESHOLD_PATH,
+        CLASSICAL_METRICS_PATH,
+        TRAIN_PATH,
+        TEST_PATH,
+    ]
+
+    before = {
+        path: sha256(path)
+        for path in protected_paths
     }
 
+    classical_metadata = load_json(
+        CLASSICAL_THRESHOLD_PATH
+    )
 
-def select_threshold(y_true, probabilities):
+    classical_previous = load_json(
+        CLASSICAL_METRICS_PATH
+    )
 
-    best_threshold = 0.50
-    best_cost = float("inf")
+    neural_metadata = load_json(
+        NEURAL_METRICS_PATH
+    )
 
-    for threshold in np.round(
-        np.arange(0.01, 1.00, 0.01),
-        2,
-    ):
+    neural_threshold_metadata = load_json(
+        NEURAL_THRESHOLD_PATH
+    )
 
-        predictions = (
-            probabilities >= threshold
-        ).astype(int)
+    # ----------------------------------------------
+    # 1. VERIFY LOCKED ARTIFACTS
+    # ----------------------------------------------
 
-        tn, fp, fn, tp = confusion_matrix(
-            y_true,
-            predictions,
-            labels=[0, 1],
-        ).ravel()
+    assert (
+        before[PIPELINE_PATH]
+        == classical_metadata["model_sha256"]
+        == neural_metadata["pipeline_sha256"]
+        == neural_threshold_metadata["pipeline_sha256"]
+    )
 
-        cost = FN_COST * fn + FP_COST * fp
+    assert (
+        before[NEURAL_PATH]
+        == neural_metadata["model_sha256"]
+        == neural_threshold_metadata["model_sha256"]
+    )
 
-        if cost < best_cost:
-            best_cost = cost
-            best_threshold = float(threshold)
+    assert (
+        before[TRAIN_PATH]
+        == classical_metadata["train_sha256"]
+        == neural_metadata["train_sha256"]
+        == neural_threshold_metadata["train_sha256"]
+    )
 
-    return best_threshold, best_cost / len(y_true) * 1000
+    assert (
+        before[TEST_PATH]
+        == classical_metadata["test_sha256"]
+    )
 
+    assert neural_metadata["test_accessed"] is False
 
-# ============================================================
-# 4. LOAD SAVED XGBOOST PIPELINE
-# ============================================================
+    assert (
+        neural_threshold_metadata["test_accessed"]
+        is False
+    )
 
-# Recreate the feature-builder name expected by the saved pipeline.
-FEATURES = [
-    "order_value_inr",
-    "distance_km",
-    "prep_time_min",
-    "rider_load",
-    "city",
-    "items",
-    "weather",
-    "payment_mode",
-    "promo_used",
-]
+    for metadata in [
+        classical_metadata,
+        neural_threshold_metadata,
+    ]:
 
+        assert metadata["false_negative_cost_inr"] == 120
+        assert metadata["false_positive_cost_inr"] == 15
 
-def build_cancel_features(df):
-    return df[FEATURES].copy()
+    classical_threshold = float(
+        classical_metadata["threshold"]
+    )
 
+    neural_threshold = float(
+        neural_threshold_metadata["threshold"]
+    )
 
-__main__.build_cancel_features = build_cancel_features
+    assert classical_threshold == 0.10
 
-xgb_pipeline = joblib.load(XGB_PATH)
+    assert neural_threshold == 0.71
 
-print("\nSAVED XGBOOST MODEL:")
-print(type(xgb_pipeline.named_steps["model"]).__name__)
+    assert neural_threshold == (
+        neural_threshold_metadata[
+            "selected_validation"
+        ]["threshold"]
+    )
 
+    print("\nLOCKED THRESHOLDS")
+    print("Logistic Regression:", classical_threshold)
+    print("Neural Network:", neural_threshold)
+    print("Artifact identity checks: PASSED")
 
-# ============================================================
-# 5. XGBOOST THRESHOLD SELECTION ON VALIDATION DATA
-# ============================================================
+    # ----------------------------------------------
+    # 2. LOAD IDENTICAL TEST DATA
+    # ----------------------------------------------
 
-# Clone the saved pipeline so validation rows are not used for fitting.
-xgb_validation_model = clone(xgb_pipeline)
+    test = pd.read_csv(TEST_PATH)
 
-xgb_validation_model.fit(
-    X_train_raw.iloc[train_indices],
-    y_train.iloc[train_indices],
-)
+    X_test = test.drop(columns=["cancelled"])
 
-xgb_val_probabilities = xgb_validation_model.predict_proba(
-    X_train_raw.iloc[val_indices]
-)[:, 1]
+    y_test = test["cancelled"].astype(int).to_numpy()
 
-xgb_threshold, xgb_validation_cost = select_threshold(
-    y_train.iloc[val_indices],
-    xgb_val_probabilities,
-)
+    assert len(test) == 2392
+    assert int(y_test.sum()) == 157
 
-print("\nXGBOOST VALIDATION THRESHOLD:", xgb_threshold)
-print("XGBOOST VALIDATION COST PER 1000:", round(
-    xgb_validation_cost, 2
-))
+    print("\nTEST DATA")
+    print("Test rows:", len(test))
+    print("Positive cases:", int(y_test.sum()))
+    print("Negative cases:", len(test) - int(y_test.sum()))
 
-# Final saved XGBoost pipeline was fitted on all training rows.
-xgb_test_probabilities = xgb_pipeline.predict_proba(
-    X_test_raw
-)[:, 1]
+    # ----------------------------------------------
+    # 3. CLASSICAL MODEL INFERENCE
+    # ----------------------------------------------
 
-xgb_test_metrics = calculate_metrics(
-    y_test,
-    xgb_test_probabilities,
-    xgb_threshold,
-)
+    pipeline = joblib.load(PIPELINE_PATH)
 
+    assert type(
+        pipeline.named_steps["model"]
+    ).__name__ == "LogisticRegression"
 
-# ============================================================
-# 6. LOGISTIC REGRESSION
-# ============================================================
+    assert np.array_equal(
+        pipeline.named_steps["model"].classes_,
+        np.array([0, 1]),
+    )
 
-# Preserve the exact feature selection from the threshold-tuning script.
-logistic_numeric_features = [
-    "order_value_inr",
-    "distance_km",
-    "prep_time_min",
-    "rider_load",
-    "promo_used",
-]
+    classical_probabilities = pipeline.predict_proba(
+        X_test
+    )[:, 1]
 
-logistic_categorical_features = [
-    "city",
-    "items",
-    "weather",
-    "payment_mode",
-]
+    # ----------------------------------------------
+    # 4. NEURAL MODEL INFERENCE
+    # ----------------------------------------------
 
-logistic_features = (
-    logistic_numeric_features
-    + logistic_categorical_features
-)
+    encoded_test = transform_features(
+        pipeline,
+        X_test,
+    )
 
-X_logistic_train = train_df[logistic_features].copy()
-X_logistic_test = test_df[logistic_features].copy()
+    assert (
+        encoded_test.shape[1]
+        == neural_metadata["input_dim"]
+    )
 
-logistic_preprocessor = ColumnTransformer(
-    transformers=[
-        (
-            "numeric",
-            StandardScaler(),
-            logistic_numeric_features,
+    neural_model = CancelRiskMLP(
+        encoded_test.shape[1]
+    )
+
+    neural_model.load_state_dict(
+        torch.load(
+            NEURAL_PATH,
+            map_location="cpu",
+            weights_only=True,
         ),
-        (
-            "categorical",
-            OneHotEncoder(handle_unknown="ignore"),
-            logistic_categorical_features,
-        ),
-    ]
-)
+        strict=True,
+    )
 
-logistic_model = Pipeline(
-    steps=[
-        ("preprocessor", logistic_preprocessor),
-        ("classifier", LogisticRegression(max_iter=2000)),
-    ]
-)
+    neural_probabilities = predict_probabilities(
+        neural_model,
+        encoded_test,
+    )
 
-logistic_model.fit(
-    X_logistic_train,
-    y_train,
-)
+    for probabilities in [
+        classical_probabilities,
+        neural_probabilities,
+    ]:
 
-logistic_test_probabilities = logistic_model.predict_proba(
-    X_logistic_test
-)[:, 1]
+        assert len(probabilities) == len(y_test)
 
-with open(LOGISTIC_THRESHOLD_PATH, "r", encoding="utf-8") as f:
-    logistic_threshold_config = json.load(f)
+        assert np.isfinite(probabilities).all()
 
-logistic_threshold = float(
-    logistic_threshold_config["threshold"]
-)
+        assert (
+            (probabilities >= 0)
+            & (probabilities <= 1)
+        ).all()
 
-logistic_test_metrics = calculate_metrics(
-    y_test,
-    logistic_test_probabilities,
-    logistic_threshold,
-)
+    # ----------------------------------------------
+    # 5. COMPUTE TEST METRICS
+    # ----------------------------------------------
 
-print("\nLOGISTIC REGRESSION THRESHOLD:", logistic_threshold)
+    classical = calculate_metrics(
+        "Logistic Regression",
+        y_test,
+        classical_probabilities,
+        classical_threshold,
+    )
 
+    neural = calculate_metrics(
+        "Neural Network",
+        y_test,
+        neural_probabilities,
+        neural_threshold,
+    )
 
-# ============================================================
-# 7. LOAD NEURAL NETWORK ARCHITECTURE
-# ============================================================
+    # Reproduce previously verified Stage 2 results.
 
-class CancelRiskMLP(nn.Module):
+    previous = classical_previous["selected_test"]
 
-    def __init__(self, input_dim):
+    for current_key, previous_key in [
+        ("tn", "TN"),
+        ("fp", "FP"),
+        ("fn", "FN"),
+        ("tp", "TP"),
+    ]:
 
-        super().__init__()
-
-        self.network = nn.Sequential(
-            nn.Linear(input_dim, 64),
-            nn.BatchNorm1d(64),
-            nn.ReLU(),
-
-            nn.Linear(64, 32),
-            nn.BatchNorm1d(32),
-            nn.ReLU(),
-
-            nn.Linear(32, 1),
+        assert (
+            classical[current_key]
+            == previous[previous_key]
         )
 
-        for layer in self.network:
+    assert abs(
+        classical["pr_auc"]
+        - classical_previous["test_pr_auc"]
+    ) <= 1e-10
 
-            if isinstance(layer, nn.Linear):
+    assert abs(
+        classical["cost_per_1000"]
+        - previous["Cost per 1000"]
+    ) <= 1e-8
 
-                nn.init.kaiming_normal_(
-                    layer.weight,
-                    nonlinearity="relu",
-                )
+    print("\nStage 2 benchmark reproduction: PASSED")
 
-                nn.init.zeros_(layer.bias)
+    results = pd.DataFrame([
+        classical,
+        neural,
+    ])
 
-    def forward(self, x):
-        return self.network(x)
+    columns = [
+        "model",
+        "threshold",
+        "pr_auc",
+        "precision",
+        "recall",
+        "f1",
+        "accuracy",
+        "roc_auc",
+        "cost_per_1000",
+    ]
 
+    print("\nFINAL TEST COMPARISON")
 
-# Use the saved XGBoost pipeline's preprocessing for NN features.
-nn_features_train = xgb_pipeline.named_steps[
-    "build_features"
-].transform(X_train_raw)
-
-nn_features_test = xgb_pipeline.named_steps[
-    "build_features"
-].transform(X_test_raw)
-
-nn_X_train = xgb_pipeline.named_steps[
-    "preprocessor"
-].transform(nn_features_train)
-
-nn_X_test = xgb_pipeline.named_steps[
-    "preprocessor"
-].transform(nn_features_test)
-
-if hasattr(nn_X_train, "toarray"):
-    nn_X_train = nn_X_train.toarray()
-
-if hasattr(nn_X_test, "toarray"):
-    nn_X_test = nn_X_test.toarray()
-
-nn_X_train = torch.tensor(
-    nn_X_train,
-    dtype=torch.float32,
-)
-
-nn_X_test = torch.tensor(
-    nn_X_test,
-    dtype=torch.float32,
-)
-
-input_dim = nn_X_train.shape[1]
-
-mlp_model = CancelRiskMLP(input_dim)
-
-mlp_model.load_state_dict(
-    torch.load(
-        MLP_PATH,
-        map_location="cpu",
-        weights_only=True,
+    print(
+        results[columns].to_string(
+            index=False,
+            float_format=lambda value: f"{value:.6f}",
+        )
     )
-)
 
-mlp_model.eval()
+    print("\nCONFUSION MATRICES")
 
-# Validation probabilities from the exact Task 20 validation indices.
-with torch.no_grad():
+    for result in [classical, neural]:
 
-    nn_val_logits = mlp_model(
-        nn_X_train[val_indices]
-    ).cpu().numpy().ravel()
+        print("\n", result["model"])
 
-    nn_test_logits = mlp_model(
-        nn_X_test
-    ).cpu().numpy().ravel()
+        for key in ["tn", "fp", "fn", "tp"]:
 
-nn_val_probabilities = 1 / (
-    1 + np.exp(-nn_val_logits)
-)
+            print(key.upper(), result[key])
 
-nn_test_probabilities = 1 / (
-    1 + np.exp(-nn_test_logits)
-)
+        assert sum(
+            result[key]
+            for key in ["tn", "fp", "fn", "tp"]
+        ) == len(y_test)
 
-nn_threshold, nn_validation_cost = select_threshold(
-    y_train.iloc[val_indices],
-    nn_val_probabilities,
-)
+    cost_difference = (
+        neural["cost_per_1000"]
+        - classical["cost_per_1000"]
+    )
 
-print("\nNEURAL NETWORK INPUT FEATURES:", input_dim)
-print("NEURAL NETWORK VALIDATION THRESHOLD:", nn_threshold)
-print("NEURAL NETWORK VALIDATION COST PER 1000:", round(
-    nn_validation_cost, 2
-))
+    pr_auc_difference = (
+        neural["pr_auc"]
+        - classical["pr_auc"]
+    )
 
-nn_test_metrics = calculate_metrics(
-    y_test,
-    nn_test_probabilities,
-    nn_threshold,
-)
+    print("\nNEURAL MINUS CLASSICAL")
+    print("PR-AUC difference:", pr_auc_difference)
+    print("Cost difference per 1000:", cost_difference)
+
+    # ----------------------------------------------
+    # 6. RETROSPECTIVE RECOMMENDATION
+    # ----------------------------------------------
+
+    cheaper = (
+        "Neural Network"
+        if cost_difference < 0
+        else "Logistic Regression"
+        if cost_difference > 0
+        else "Neither model"
+    )
+
+    if cost_difference < 0:
+        cost_statement = (
+            "Neural Network has the lower observed operating cost. "
+        )
+    elif cost_difference > 0:
+        cost_statement = (
+            "Logistic Regression has the lower observed operating cost. "
+        )
+    else:
+        cost_statement = (
+            "Both models have equal observed operating cost. "
+        )
+
+    recommendation = (
+        "Retain Logistic Regression as the production "
+        "model selected by Stage 2 training-only "
+        "cross-validation. On the shared test set, "
+        f"Logistic Regression achieves PR-AUC "
+        f"{classical['pr_auc']:.4f}, accuracy "
+        f"{classical['accuracy']:.4f}, and cost "
+        f"INR {classical['cost_per_1000']:.2f} per "
+        "1,000 orders. The neural challenger achieves "
+        f"PR-AUC {neural['pr_auc']:.4f}, accuracy "
+        f"{neural['accuracy']:.4f}, and cost "
+        f"INR {neural['cost_per_1000']:.2f}. "
+        f"{cost_statement}"
+        "Logistic Regression offers simpler coefficient "
+        "interpretation and deployment. Treat the test "
+        "comparison as retrospective evidence, not a "
+        "new model-selection procedure. Any production "
+        "switch requires confirmation using independent "
+        "validation data."
+    )
+    assert len(recommendation.split()) <= 150
+
+    print("\nRECOMMENDATION")
+    print(recommendation)
+    print("Recommendation words:", len(recommendation.split()))
+
+    # ----------------------------------------------
+    # 7. PROTECT PRODUCTION ARTIFACTS
+    # ----------------------------------------------
+
+    after = {
+        path: sha256(path)
+        for path in protected_paths
+    }
+
+    assert before == after
+
+    # ----------------------------------------------
+    # 8. GENERATE REPORT
+    # ----------------------------------------------
+
+    lines = [
+        MARKER,
+        "",
+        "### Evaluation Protocol",
+        "",
+        "- Identical held-out test set: 2,392 orders.",
+        "- Positive cases: 157.",
+        "- Same fitted Stage 2 preprocessing.",
+        "- Classical threshold selected by training OOF cost.",
+        "- Neural threshold selected by validation cost.",
+        "- Both thresholds fixed before test evaluation.",
+        "- False negative cost: INR 120.",
+        "- False positive cost: INR 15.",
+        "- No model fitting or threshold tuning on test data.",
+        "",
+        "### Test Results",
+        "",
+        "| Metric | Logistic Regression | Neural Network |",
+        "|---|---:|---:|",
+    ]
+
+    for label, key in [
+        ("Threshold", "threshold"),
+        ("PR-AUC", "pr_auc"),
+        ("ROC-AUC", "roc_auc"),
+        ("Accuracy", "accuracy"),
+        ("Precision", "precision"),
+        ("Recall", "recall"),
+        ("F1-score", "f1"),
+        ("Cost per 1,000 orders (INR)", "cost_per_1000"),
+    ]:
+
+        lines.append(
+            f"| {label} "
+            f"| {classical[key]:.6f} "
+            f"| {neural[key]:.6f} |"
+        )
+
+    lines.extend([
+        "",
+        "### Confusion Matrices",
+        "",
+        "| Outcome | Logistic Regression | Neural Network |",
+        "|---|---:|---:|",
+    ])
+
+    for key in ["tn", "fp", "fn", "tp"]:
+
+        lines.append(
+            f"| {key.upper()} "
+            f"| {classical[key]} "
+            f"| {neural[key]} |"
+        )
+
+    lines.extend([
+        "",
+        "### Operating Cost Comparison",
+        "",
+        f"- Neural minus classical cost per 1,000: "
+        f"INR {cost_difference:.6f}",
+        f"- Neural minus classical PR-AUC: "
+        f"{pr_auc_difference:.6f}",
+        "",
+        "### Recommendation",
+        "",
+        recommendation,
+        "",
+        f"Word count: {len(recommendation.split())}",
+        "",
+        "### Limitations",
+        "",
+        "- Neural validation was reused for early stopping "
+        "and threshold selection.",
+        "- Fitted preprocessing includes neural validation rows.",
+        "- The classical and neural fitting budgets differ.",
+        "- The test set was evaluated in earlier project runs.",
+        "- The current comparison is an audit re-evaluation.",
+        "- Production model and threshold remain unchanged.",
+        "",
+    ])
+
+    section = "\n".join(lines)
+
+    existing_report = REPORT_PATH.read_text(
+        encoding="utf-8"
+    )
+
+    assert MARKER in existing_report
+
+    # Replace Task 21 instead of appending duplicates.
+
+    prefix = existing_report.split(
+        MARKER,
+        maxsplit=1,
+    )[0].rstrip()
+
+    REPORT_PATH.write_text(
+        prefix + "\n\n" + section,
+        encoding="utf-8",
+    )
+
+    COMPARISON_PATH.write_text(
+        "# Part B - Cancellation Model Comparison\n\n"
+        + section,
+        encoding="utf-8",
+    )
+
+    payload = {
+        "test_rows": len(test),
+        "positive_cases": int(y_test.sum()),
+        "classical": classical,
+        "neural": neural,
+        "neural_minus_classical_cost": cost_difference,
+        "neural_minus_classical_pr_auc": pr_auc_difference,
+        "recommendation": recommendation,
+        "recommendation_word_count": len(
+            recommendation.split()
+        ),
+        "pipeline_sha256": before[PIPELINE_PATH],
+        "neural_sha256": before[NEURAL_PATH],
+        "test_sha256": before[TEST_PATH],
+        "thresholds_locked_before_test": True,
+        "test_used_for_tuning": False,
+        "production_model_changed": False,
+    }
+
+    OUTPUT_PATH.write_text(
+        json.dumps(payload, indent=2),
+        encoding="utf-8",
+    )
+
+    print("\nFINAL VERIFICATION")
+    print("Identical test rows: PASSED")
+    print("Classical benchmark reproduced: PASSED")
+    print("Thresholds locked: PASSED")
+    print("Protected artifacts unchanged: PASSED")
+    print("Models retrained: NO")
+    print("Test threshold tuning: NO")
+    print("Production model changed: NO")
+
+    print("\nSaved:", REPORT_PATH)
+    print("Saved:", COMPARISON_PATH)
+    print("Saved:", OUTPUT_PATH)
+
+    print("\nTASK 21 COMPARISON COMPLETE")
 
 
-# ============================================================
-# 8. COMPARISON TABLE
-# ============================================================
-
-results = {
-    "Logistic Regression": logistic_test_metrics,
-    "XGBoost": xgb_test_metrics,
-    "Neural Network": nn_test_metrics,
-}
-
-comparison = pd.DataFrame(results).T
-
-print("\n" + "=" * 75)
-print("TASK 21 - FINAL TEST SET MODEL COMPARISON")
-print("=" * 75)
-
-print(comparison.round(4).to_string())
-
-
-# ============================================================
-# 9. SAVE REPORT
-# ============================================================
-
-report = f"""
-# Part B - Task 21: Cancellation Model Comparison
-
-## Dataset
-
-- Training rows: {len(train_df)}
-- Validation rows: {len(val_indices)}
-- Test rows: {len(test_df)}
-- Target: cancelled
-- Test set: same 2,392 orders for all models
-
-## Business Cost
-
-- False Negative cost: INR {FN_COST}
-- False Positive cost: INR {FP_COST}
-- Cost per 1000 orders = (FN x 120 + FP x 15) / N x 1000
-
-## Threshold Selection
-
-| Model | Threshold | Selection Method |
-|---|---:|---|
-| Logistic Regression | {logistic_threshold:.2f} | Saved 5-fold OOF training cost-minimization threshold |
-| XGBoost | {xgb_threshold:.2f} | Validation split cost minimization |
-| Neural Network | {nn_threshold:.2f} | Task 20 validation split cost minimization |
-
-Test data was not used to select thresholds.
-
-## Test Results
-
-{comparison.to_markdown(floatfmt=".4f")}
-
-## Confusion Matrix Counts
-
-| Model | TN | FP | FN | TP |
-|---|---:|---:|---:|---:|
-| Logistic Regression | {logistic_test_metrics['TN']} | {logistic_test_metrics['FP']} | {logistic_test_metrics['FN']} | {logistic_test_metrics['TP']} |
-| XGBoost | {xgb_test_metrics['TN']} | {xgb_test_metrics['FP']} | {xgb_test_metrics['FN']} | {xgb_test_metrics['TP']} |
-| Neural Network | {nn_test_metrics['TN']} | {nn_test_metrics['FP']} | {nn_test_metrics['FN']} | {nn_test_metrics['TP']} |
-
-## Methodological Notes
-
-- All models are evaluated on the same held-out test orders.
-- PR-AUC is computed from predicted probabilities.
-- Precision, recall, and business cost use each model's training-derived threshold.
-- Logistic Regression uses the feature set and preprocessing from the threshold-tuning script.
-- XGBoost uses the saved Task 16 pipeline.
-- Neural Network uses the Task 20 saved checkpoint.
-- XGBoost threshold selection uses a validation subset with a model fitted only on the remaining training subset.
-- The neural checkpoint was selected using Task 20 validation PR-AUC; its threshold is selected on that same validation subset.
-- Logistic Regression and XGBoost final models use all training rows. The neural checkpoint was trained on the Task 20 training subset.
-
-## Recommendation
-
-Choose the model with the best test business cost while considering PR-AUC, recall, precision, interpretability, and operating complexity.
-
-Logistic Regression is easier to explain and maintain. XGBoost can capture nonlinear patterns but has greater model complexity. The neural network adds training and deployment complexity and should be preferred only if its measured results justify that added burden.
-
-Final model selection should be based on the measured results above, not accuracy alone.
-"""
-
-REPORT_PATH.parent.mkdir(
-    parents=True,
-    exist_ok=True,
-)
-
-REPORT_PATH.write_text(
-    report,
-    encoding="utf-8",
-)
-
-print("\nREPORT SAVED:")
-print(REPORT_PATH)
-
-print("\nTASK 21 MODEL COMPARISON COMPLETE")
+if __name__ == "__main__":
+    main()

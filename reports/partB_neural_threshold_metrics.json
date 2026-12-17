@@ -1,0 +1,60 @@
+{
+  "model": "CancelRiskMLP",
+  "selection_method": "Validation business-cost minimization",
+  "threshold": 0.71,
+  "threshold_range": [
+    0.05,
+    0.95
+  ],
+  "threshold_step": 0.01,
+  "candidate_count": 91,
+  "false_negative_cost_inr": 120,
+  "false_positive_cost_inr": 15,
+  "tie_break": "lower threshold",
+  "decision_rule": "probability >= threshold",
+  "seed": 42,
+  "validation_rows": 1914,
+  "validation_pr_auc": 0.2816443439143142,
+  "selected_validation": {
+    "threshold": 0.71,
+    "tn": 1652,
+    "fp": 137,
+    "fn": 65,
+    "tp": 60,
+    "precision": 0.30456852791878175,
+    "recall": 0.48,
+    "f1": 0.37267080745341613,
+    "total_cost_inr": 9855,
+    "cost_per_1000": 5148.902821316615
+  },
+  "default_validation": {
+    "threshold": 0.5,
+    "tn": 1373,
+    "fp": 416,
+    "fn": 40,
+    "tp": 85,
+    "precision": 0.16966067864271456,
+    "recall": 0.68,
+    "f1": 0.2715654952076677,
+    "total_cost_inr": 11040,
+    "cost_per_1000": 5768.025078369906
+  },
+  "dummy_validation": {
+    "threshold": 0.5,
+    "tn": 1789,
+    "fp": 0,
+    "fn": 125,
+    "tp": 0,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "total_cost_inr": 15000,
+    "cost_per_1000": 7836.990595611285
+  },
+  "savings_percent": 10.733695652173912,
+  "model_sha256": "fc1c33ca20aa45329b2c1cac3ce38e5d6ce2b2f68cbda13bb468e5c201211713",
+  "pipeline_sha256": "14c1a482ae52532801bcb0a4bd7211451761a391e509ec4016be059c52ebe601",
+  "train_sha256": "36d96ffe54cd047906ccdbb84b6eac932f3fd67033a5465f75761f3c2a9b60ef",
+  "test_accessed": false,
+  "limitation": "The same validation subset was used for early stopping and threshold selection. Fitted Stage 2 preprocessing also includes these validation rows."
+}
