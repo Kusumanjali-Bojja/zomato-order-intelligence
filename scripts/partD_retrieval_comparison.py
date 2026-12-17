@@ -17,7 +17,7 @@ import chromadb
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 GOLDEN_PATH = PROJECT_ROOT / "data" / "golden_set.json"
-CHROMA_PATH = PROJECT_ROOT / "models" / "support_chroma"
+CHROMA_PATH = PROJECT_ROOT / "chroma_store"
 
 REPORT_PATH = PROJECT_ROOT / "reports" / "partD_support_assistant.md"
 CSV_PATH = PROJECT_ROOT / "reports" / "partD_retrieval_comparison.csv"

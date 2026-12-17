@@ -272,18 +272,18 @@ for i, params in enumerate(random_search.cv_results_["params"]):
     })
 
 
-# Create reports folder if missing
-Path("reports").mkdir(exist_ok=True)
+# Create experiments folder if missing
+Path("experiments").mkdir(exist_ok=True)
 
 experiment_df = pd.DataFrame(experiment_rows)
 
 experiment_df.to_csv(
-    "reports/experiment_log.csv",
+    "experiments/experiment_log.csv",
     index=False
 )
 
 print("\nEXPERIMENT LOG SAVED:")
-print("reports/experiment_log.csv")
+print("experiments/experiment_log.csv")
 
 print("\nTOTAL EXPERIMENTS LOGGED:", len(experiment_df))
 

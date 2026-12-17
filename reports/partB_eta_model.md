@@ -251,9 +251,9 @@ Total fits: 100
 
 Saved at:
 
-`reports/experiment_log.csv`
+`experiments/experiment_log.csv`
 
-The experiment log contains 28 records and 11 columns.
+The experiment log contains 29 records and 11 columns.
 
 Each record includes:
 

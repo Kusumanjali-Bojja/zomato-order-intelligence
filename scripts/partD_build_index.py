@@ -15,7 +15,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 DATA_PATH = PROJECT_ROOT / "data" / "help_center.json"
-CHROMA_PATH = PROJECT_ROOT / "models" / "support_chroma"
+CHROMA_PATH = PROJECT_ROOT / "chroma_store"
 
 COLLECTION_NAME = "zomato_help_center"
 
@@ -341,7 +341,7 @@ All 18 policy documents fit into a single chunk each because their indexed text 
 - Version: {chromadb.__version__}
 - Collection: `{COLLECTION_NAME}`
 - Similarity metric: Cosine distance
-- Persistent location: `models/support_chroma/`
+- Persistent location: `chroma_store/`
 - Stored chunks: {stored_count}
 
 ### Validation Results
@@ -374,12 +374,14 @@ at Rank 1. The index is ready for comparative retrieval evaluation in Task D3.
 ### Task D2 Artifacts
 
 - `scripts/partD_build_index.py`
-- `models/support_chroma/`
+- `chroma_store/`
 - `reports/partD_index_validation.json`
 - `reports/partD_support_assistant.md`
 """
 
-# Preserve the existing Task D1 report and append/update Task D2
+# Preserve all other report sections when updating Task D2
+import re
+
 if REPORT_MD_PATH.exists():
     existing_report = REPORT_MD_PATH.read_text(encoding="utf-8")
 else:
@@ -387,12 +389,45 @@ else:
 
 task_marker = "## Task D2 — Help Center Retrieval Index"
 
+new_section = task_d2_report.strip()
+
 if task_marker in existing_report:
-    existing_report = existing_report.split(task_marker)[0].rstrip()
 
-existing_report += "\n\n" + task_d2_report.strip() + "\n"
+    start = existing_report.index(task_marker)
 
-REPORT_MD_PATH.write_text(existing_report, encoding="utf-8")
+    remaining_report = existing_report[start + len(task_marker):]
+
+    next_section = re.search(
+        r"^## ",
+        remaining_report,
+        flags=re.MULTILINE
+    )
+
+    if next_section:
+        end = start + len(task_marker) + next_section.start()
+    else:
+        end = len(existing_report)
+
+    existing_report = (
+        existing_report[:start].rstrip()
+        + "\n\n"
+        + new_section
+        + "\n\n"
+        + existing_report[end:].lstrip()
+    )
+
+else:
+    existing_report = (
+        existing_report.rstrip()
+        + "\n\n"
+        + new_section
+        + "\n"
+    )
+
+REPORT_MD_PATH.write_text(
+    existing_report.rstrip() + "\n",
+    encoding="utf-8"
+)
 
 print("\nPART D REPORT UPDATED")
 print(REPORT_MD_PATH)

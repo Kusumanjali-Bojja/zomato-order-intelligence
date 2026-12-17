@@ -1,0 +1,31 @@
+# Zomato Order Intelligence Platform
+# Current development environment: Python 3.14.2
+
+# Part A - Data foundation and statistical audit
+numpy==2.5.5
+pandas==3.1.2
+scipy==1.18.1
+tabulate==0.10.0
+
+# Part B and C - Machine learning
+scikit-learn==1.9.1
+imbalanced-learn==0.14.2
+xgboost==3.4.1
+shap==0.54.1
+joblib==1.6.0
+torch==2.15.0
+
+# Part D - LLM and retrieval
+transformers==5.27.1
+sentence-transformers==6.3.0
+chromadb==1.5.9
+rank-bm25==0.2.2
+langchain-text-splitters==1.2.0
+safetensors==0.8.0
+
+# Part E - Serving and API testing
+# FastAPI will be added during Part E
+uvicorn==0.57.0
+pydantic==2.14.4
+httpx==0.29.0
+httpx2==2.18.1

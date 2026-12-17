@@ -169,7 +169,7 @@ print("TEST R2:", round(test_r2, 4))
 # STEP 8A: AUTOMATICALLY LOG FINAL MODEL RESULTS
 # ============================================================
 
-experiment_log_path = Path("reports/experiment_log.csv")
+experiment_log_path = Path("experiments/experiment_log.csv")
 
 final_record = {
     "run_id": "FINAL_ETA_01",

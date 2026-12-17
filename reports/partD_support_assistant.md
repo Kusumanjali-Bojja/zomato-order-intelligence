@@ -135,7 +135,6 @@ support tickets before deployment.
 
 Task 1 — Prompt-engineered Ticket Triage: Completed.
 
-
 ## Task D2 — Help Center Retrieval Index
 
 ### Dataset
@@ -168,7 +167,7 @@ All 18 policy documents fit into a single chunk each because their indexed text 
 - Version: 1.5.9
 - Collection: `zomato_help_center`
 - Similarity metric: Cosine distance
-- Persistent location: `models/support_chroma/`
+- Persistent location: `chroma_store/`
 - Stored chunks: 18
 
 ### Validation Results
@@ -201,7 +200,7 @@ at Rank 1. The index is ready for comparative retrieval evaluation in Task D3.
 ### Task D2 Artifacts
 
 - `scripts/partD_build_index.py`
-- `models/support_chroma/`
+- `chroma_store/`
 - `reports/partD_index_validation.json`
 - `reports/partD_support_assistant.md`
 
