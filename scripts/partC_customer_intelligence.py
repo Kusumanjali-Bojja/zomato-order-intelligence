@@ -253,40 +253,31 @@ print(pca_2d.explained_variance_ratio_)
 # TASK 3 — INSPECT ANOMALY DATA
 # ============================================================
 
-ORDERS_PATH = PROJECT_ROOT / "data" / "orders.csv"
+
+# Use cleaned Part A datasets as required by the capstone
+TRAIN_PATH = PROJECT_ROOT / "data" / "train.csv"
+TEST_PATH = PROJECT_ROOT / "data" / "test.csv"
 TRUTH_PATH = PROJECT_ROOT / "data" / "anomaly_truth.csv"
 
-orders = pd.read_csv(ORDERS_PATH)
+train_orders = pd.read_csv(TRAIN_PATH)
+test_orders = pd.read_csv(TEST_PATH)
 anomaly_truth = pd.read_csv(TRUTH_PATH)
 
-print("\nORDERS SHAPE:", orders.shape)
-print("ORDERS COLUMNS:")
-print(orders.columns.tolist())
-
-print("\nANOMALY TRUTH SHAPE:", anomaly_truth.shape)
-print("ANOMALY TRUTH COLUMNS:")
-print(anomaly_truth.columns.tolist())
-
-print("\nANOMALY TRUTH FIRST 5 ROWS:")
-print(anomaly_truth.head())
-
-print("\nORDERS FIRST 5 ROWS:")
-print(orders.head())
-
-# ============================================================
-# TASK 3 — CLEAN ORDERS FOR ANOMALY DETECTION
-# ============================================================
-
-# Keep original order IDs for ground-truth matching
-orders_clean = orders.copy()
-
-# Convert order value from string to numeric
-orders_clean["order_value_inr"] = pd.to_numeric(
-    orders_clean["order_value_inr"],
-    errors="coerce"
+# Combine cleaned training and test orders
+orders_clean = pd.concat(
+    [train_orders, test_orders],
+    ignore_index=True
 )
 
-# Required anomaly detection features
+assert len(orders_clean) == 11960
+assert orders_clean["order_id"].is_unique
+assert not (
+    set(train_orders["order_id"])
+    & set(test_orders["order_id"])
+)
+assert (orders_clean["items"] > 0).all()
+assert not (orders_clean["distance_km"] < 0).any()
+
 ANOMALY_FEATURES = [
     "items",
     "order_value_inr",
@@ -295,96 +286,76 @@ ANOMALY_FEATURES = [
     "rider_load"
 ]
 
-# Median-impute numeric feature columns
-for column in ANOMALY_FEATURES:
-    median_value = orders_clean[column].median()
+# Median imputation on the combined cleaned dataset
+orders_clean[ANOMALY_FEATURES] = (
+    orders_clean[ANOMALY_FEATURES]
+    .apply(pd.to_numeric, errors="coerce")
+)
 
-    orders_clean[column] = orders_clean[column].fillna(
-        median_value
-    )
+missing_before = (
+    orders_clean[ANOMALY_FEATURES].isna().sum()
+)
 
-# Ground-truth anomaly label
+anomaly_medians = (
+    orders_clean[ANOMALY_FEATURES].median()
+)
+
+orders_clean[ANOMALY_FEATURES] = (
+    orders_clean[ANOMALY_FEATURES]
+    .fillna(anomaly_medians)
+)
+
+assert not (
+    orders_clean[ANOMALY_FEATURES]
+    .isna().any().any()
+)
+
+# Ground truth is used only for evaluation
 truth_ids = set(anomaly_truth["order_id"])
 
 orders_clean["actual_anomaly"] = (
-    orders_clean["order_id"].isin(truth_ids).astype(int)
+    orders_clean["order_id"]
+    .isin(truth_ids)
+    .astype(int)
 )
 
-print("\nCLEANED ORDERS SHAPE:", orders_clean.shape)
+matched_truth_count = int(
+    orders_clean["actual_anomaly"].sum()
+)
+
+missing_truth_ids = (
+    truth_ids - set(orders_clean["order_id"])
+)
+
+assert len(truth_ids) == 120
+assert matched_truth_count == 120
+assert not missing_truth_ids
+
+# Skewness evidence
+partA_skewness = train_orders["order_value_inr"].skew()
+
+combined_skewness = (
+    orders_clean["order_value_inr"].skew()
+)
+
+print("\nCLEANED ANOMALY DATASET")
+print("Training rows:", len(train_orders))
+print("Test rows:", len(test_orders))
+print("Combined rows:", len(orders_clean))
+print("Ground-truth anomalies:", matched_truth_count)
+
+print("\nMISSING VALUES BEFORE IMPUTATION")
+print(missing_before)
+
+print("\nIMPUTATION MEDIANS")
+print(anomaly_medians)
 
 print("\nMISSING VALUES AFTER IMPUTATION")
-print(orders_clean[ANOMALY_FEATURES].isnull().sum())
+print(orders_clean[ANOMALY_FEATURES].isna().sum())
 
 print("\nORDER VALUE SKEWNESS")
-print(orders_clean["order_value_inr"].skew())
-
-print("\nGROUND-TRUTH ANOMALIES")
-print(orders_clean["actual_anomaly"].sum())
-
-print("\nCLEANED FEATURE SUMMARY")
-print(orders_clean[ANOMALY_FEATURES].describe())
-
-# ============================================================
-# TASK 3 — VERIFY ANOMALY GROUND TRUTH
-# ============================================================
-
-print("\nGROUND TRUTH VALIDATION")
-
-print("Truth file rows:", len(anomaly_truth))
-print("Unique truth order IDs:", anomaly_truth["order_id"].nunique())
-
-print(
-    "Duplicate truth IDs:",
-    anomaly_truth["order_id"].duplicated().sum()
-)
-
-print(
-    "Duplicate order IDs in orders:",
-    orders_clean["order_id"].duplicated().sum()
-)
-
-truth_ids = set(anomaly_truth["order_id"])
-
-matched_rows = orders_clean[
-    orders_clean["order_id"].isin(truth_ids)
-]
-
-matched_unique_ids = matched_rows["order_id"].nunique()
-
-missing_truth_ids = truth_ids - set(orders_clean["order_id"])
-
-print("Matched anomaly rows:", len(matched_rows))
-print("Matched unique anomaly IDs:", matched_unique_ids)
-print("Truth IDs absent from orders:", len(missing_truth_ids))
-
-print("\nDUPLICATED ORDER IDs:")
-print(
-    orders_clean.loc[
-        orders_clean["order_id"].duplicated(keep=False),
-        "order_id"
-    ].value_counts()
-)
-
-# ============================================================
-# TASK 3 — DEDUPLICATE ORDERS FOR ANOMALY EVALUATION
-# ============================================================
-
-orders_clean = orders_clean.drop_duplicates(
-    subset="order_id",
-    keep="first"
-).copy()
-
-orders_clean["actual_anomaly"] = (
-    orders_clean["order_id"].isin(truth_ids).astype(int)
-)
-
-print("\nDEDUPLICATED ORDERS")
-print("Rows:", len(orders_clean))
-print("Unique order IDs:", orders_clean["order_id"].nunique())
-print("Actual anomalies:", orders_clean["actual_anomaly"].sum())
-
-assert orders_clean["order_id"].is_unique
-assert orders_clean["actual_anomaly"].sum() == 120
+print(f"Part A training: {partA_skewness:.4f}")
+print(f"Combined cleaned: {combined_skewness:.4f}")
 
 print("\nGROUND TRUTH VALIDATION PASSED")
 
@@ -720,7 +691,7 @@ def predict_item_based(user_id, restaurant_id):
 
     # If target restaurant was absent from training matrix
     if restaurant_id not in item_similarity_df.columns:
-        return global_mean
+        return float(user_means.loc[user_id])
 
     user_ratings = train_matrix.loc[user_id].dropna()
 
@@ -859,7 +830,7 @@ def predict_full_model(user_id, restaurant_id):
         return full_global_mean
 
     if restaurant_id not in full_item_similarity_df.columns:
-        return full_global_mean
+        return float(full_user_means.loc[user_id])
 
     user_ratings = full_matrix.loc[user_id].dropna()
 
@@ -951,230 +922,374 @@ for user_id in [1, 2, 3]:
 print("\nTASK 7 COMPLETED")
 
 
-# TASK 8 — GENERATE PART C FINAL REPORT
+
+# ============================================================
+# GENERATE PART C FINAL REPORT
+# ============================================================
 
 REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-report_text = """
-# Part C — Customer Intelligence
+# Customer segment names and business actions
+segment_names = {
+    0: "Premium Late-Night Customers",
+    1: "Low-Frequency Value Customers",
+    2: "Frequent Promo-Responsive Customers"
+}
 
-## 1. Customer Segmentation
+segment_actions = {
+    0: "Improve premium menu availability and late-night delivery.",
+    1: "Offer value combos and targeted repeat-order campaigns.",
+    2: "Provide loyalty incentives while monitoring discount costs."
+}
+
+# Verify that business names match the observed profiles
+assert cluster_profiles["late_night_share"].idxmax() == 0
+assert cluster_profiles["monthly_orders"].idxmin() == 1
+assert cluster_profiles["promo_share"].idxmax() == 2
+
+# K-Means results
+k_table = kmeans_table.to_markdown(
+    index=False,
+    floatfmt=(".0f", ".4f", ".6f")
+)
+
+assert FINAL_K == 3
+assert int(
+    kmeans_table.loc[
+        kmeans_table["Dunn_Index"].idxmax(), "K"
+    ]
+) == FINAL_K
+
+# Cluster profile table
+profile_table = cluster_profiles.copy()
+
+profile_table.insert(
+    0, "Customers", cluster_sizes
+)
+
+profile_table.insert(
+    1, "Share (%)", cluster_percentages
+)
+
+profile_table["Segment"] = [
+    segment_names[int(cluster)]
+    for cluster in profile_table.index
+]
+
+profile_table.index.name = "Cluster"
+
+profile_md = profile_table.to_markdown(
+    floatfmt=".3f"
+)
+
+actions_md = "\n".join(
+    f"- **{segment_names[k]}:** {segment_actions[k]}"
+    for k in sorted(segment_names)
+)
+
+# PCA results
+pca_table = pd.DataFrame({
+    "Component": [
+        f"PC{i}"
+        for i in range(1, len(explained_variance) + 1)
+    ],
+    "Explained Variance (%)": explained_variance * 100,
+    "Cumulative Variance (%)": cumulative_variance * 100
+})
+
+pca_md = pca_table.to_markdown(
+    index=False,
+    floatfmt=".4f"
+)
+
+centroids_md = pca_centroids.to_markdown(
+    floatfmt=".6f"
+)
+
+# Anomaly detection results
+anomaly_md = anomaly_table.to_markdown(
+    index=False,
+    floatfmt=".4f"
+)
+
+sensitivity_md = sensitivity_table[
+    [
+        "Contamination",
+        "Flagged",
+        "TP",
+        "Precision",
+        "Recall",
+        "F1"
+    ]
+].to_markdown(
+    index=False,
+    floatfmt=(".3f", ".0f", ".0f", ".4f", ".4f", ".4f")
+)
+
+best_anomaly = anomaly_table.loc[
+    anomaly_table["F1"].idxmax()
+]
+
+zscore_result = anomaly_table.loc[
+    anomaly_table["Method"] == "Z-Score"
+].iloc[0]
+
+deployment_recommendation = (
+    f"I recommend {best_anomaly['Method']} for an initial "
+    f"deployment because it achieved the highest observed "
+    f"F1 score ({best_anomaly['F1']:.4f}). "
+    f"Part A training order-value skewness was "
+    f"{partA_skewness:.4f}, while combined cleaned skewness "
+    f"was {combined_skewness:.4f}, confirming strong right skew. "
+    "Extreme values can inflate the mean and standard deviation, "
+    "masking anomalies under the Z-score rule. "
+    f"Z-score recall was {zscore_result['Recall']:.4f}, "
+    f"with {matched_truth_count - int(zscore_result['TP'])} "
+    "labeled anomalies missed in this evaluation. "
+    "Isolation Forest offers a multivariate alternative. "
+    "These results are retrospective; validate on new labeled "
+    "orders and monitor false positives before production use."
+)
+
+assert len(deployment_recommendation.split()) <= 120
+
+# Recommender improvement
+rmse_improvement = (
+    (baseline_rmse - item_rmse)
+    / baseline_rmse
+    * 100
+)
+
+# Generate recommendations from the fitted full-data model
+recommendation_rows = []
+
+for user_id in [1, 2, 3]:
+
+    already_rated = set(
+        full_matrix.loc[user_id].dropna().index
+    )
+
+    candidates = [
+        (
+            restaurant_id,
+            predict_full_model(user_id, restaurant_id)
+        )
+        for restaurant_id in all_restaurants
+        if restaurant_id not in already_rated
+    ]
+
+    top_five = sorted(
+        candidates,
+        key=lambda x: (-round(x[1], 6), x[0])
+    )[:5]
+
+    assert len(top_five) == 5
+
+    for rank, (restaurant_id, rating) in enumerate(
+        top_five, start=1
+    ):
+        assert restaurant_id not in already_rated
+
+        recommendation_rows.append({
+            "User": user_id,
+            "Rank": rank,
+            "Restaurant": restaurant_id,
+            "Predicted Rating": rating
+        })
+
+recommendations_md = pd.DataFrame(
+    recommendation_rows
+).to_markdown(
+    index=False,
+    floatfmt=(".0f", ".0f", ".0f", ".6f")
+)
+
+# Final consolidated report
+report_text = f"""# Part C - Customer Intelligence
+
+## Task 1 - Customer Segmentation
 
 ### Dataset and Features
 
-Customer behavior was analyzed using four features:
+Customers: {len(customers):,}
 
-- `monthly_orders`
-- `avg_order_value_inr`
-- `promo_share`
-- `late_night_share`
+Four behavioural features were standardized:
 
-The features were standardized before KMeans clustering to prevent variables
-with larger numerical scales from dominating the distance calculations.
+- monthly_orders
+- avg_order_value_inr
+- promo_share
+- late_night_share
 
-KMeans models with K values from 2 through 7 were evaluated using Within-Cluster
-Sum of Squares (WCSS) and the Dunn Index.
+K-Means used 10 initializations and random seed 42.
+
+The Dunn index was calculated as the minimum inter-cluster
+point distance divided by the maximum intra-cluster point
+distance.
 
 ### K Selection
 
-| K | WCSS | Dunn Index |
-|---|---:|---:|
-| 2 | 3587.0425 | 0.174048 |
-| 3 | 900.6426 | 0.334182 |
-| 4 | 811.7905 | 0.010842 |
-| 5 | 741.7513 | 0.013770 |
-| 6 | 702.1487 | 0.028165 |
-| 7 | 667.2131 | 0.028165 |
+{k_table}
 
-K=3 was selected because the WCSS reduction shows a substantial elbow at K=3,
-and K=3 also achieved the highest Dunn Index among the evaluated models.
+K={FINAL_K} was selected because the WCSS reduction shows
+a substantial elbow at K=3, which also achieved the
+highest Dunn index.
 
-### Final Cluster Profiles
+## Task 2 - Segment Profiles and PCA
 
-| Cluster | Customers | Share | Monthly Orders | Avg Order Value (₹) | Promo Share | Late-Night Share | Segment |
-|---|---:|---:|---:|---:|---:|---:|---|
-| 0 | 338 | 18.78% | 5.076 | 647.268 | 0.150 | 0.402 | Premium Late-Night Customers |
-| 1 | 842 | 46.78% | 3.063 | 280.618 | 0.101 | 0.054 | Low-Frequency Value Customers |
-| 2 | 620 | 34.44% | 9.008 | 421.314 | 0.451 | 0.097 | Frequent Promo-Responsive Customers |
+### Original-Scale Cluster Profiles
+
+{profile_md}
 
 ### Business Actions
 
-- **Premium Late-Night Customers:** Improve premium menu availability and late-night delivery experience.
-- **Low-Frequency Value Customers:** Offer value combos and targeted repeat-order campaigns.
-- **Frequent Promo-Responsive Customers:** Provide personalized promotions and loyalty incentives while monitoring discount costs.
+{actions_md}
 
-These profiles describe behavioral groupings and should not be interpreted as fixed customer identities.
+### PCA Explained Variance
 
-## 2. PCA Dimensionality Reduction
+PCA was fitted on the four standardized features.
 
-PCA was applied to the standardized customer features.
+{pca_md}
 
-| Component | Explained Variance |
-|---|---:|
-| PC1 | 53.4105% |
-| PC2 | 40.4574% |
-| PC3 | 3.3699% |
-| PC4 | 2.7622% |
+The first two components explain
+{cumulative_variance[1]:.2%} of the variance.
 
-The first two components explain 93.87% of total variance.
-Three components explain 97.24%, exceeding the 95% target.
+Components needed to retain at least 95% variance:
+{components_95}.
 
-### Cluster Centroids in the First Two PCs
+### Two-Dimensional Cluster Centroids
 
-| Cluster | PC1 | PC2 |
-|---|---:|---:|
-| 0 | 1.433960 | 2.230463 |
-| 1 | -1.510578 | 0.039807 |
-| 2 | 1.269723 | -1.270023 |
+{centroids_md}
 
 ### PCA Limitations
 
-PCA is a linear dimensionality-reduction method. It may fail to preserve nonlinear
-relationships in customer behavior. A two-dimensional projection retains about
-93.87% of the variance but omits some information and can distort distances or
-make clusters appear closer or more separated than they are in the full feature
-space. Clustering was therefore performed on the standardized original features,
-not on the two-dimensional PCA projection.
+PCA is linear and may fail to capture nonlinear
+relationships in customer behaviour.
+The two-dimensional projection omits
+{1 - cumulative_variance[1]:.2%} of the variance and may
+distort distances between customer groups.
 
-## 3. Order Anomaly Detection
+## Task 3 - Anomaly Detection
 
-### Dataset and Preparation
+### Dataset Preparation
 
-The raw orders dataset contained 12,400 rows and 16 columns.
-There were 400 duplicate order IDs, so duplicate IDs were removed using
-`drop_duplicates(subset="order_id", keep="first")`, resulting in 12,000 unique orders.
+- Cleaned training orders: {len(train_orders):,}
+- Cleaned test orders: {len(test_orders):,}
+- Combined orders: {len(orders_clean):,}
+- Matched ground-truth anomalies: {matched_truth_count}
+- Missing ground-truth IDs: {len(missing_truth_ids)}
 
-The anomaly truth dataset contained 120 unique labeled order IDs.
-After deduplication, 120 orders were labeled as anomalies.
+The cleaned Part A training and test datasets were
+combined before median imputation.
 
-The `order_value_inr` column was stored as text and converted to numeric.
-The anomaly models used:
+The five anomaly detection features were items,
+order_value_inr, distance_km, prep_time_min and rider_load.
 
-- items
-- order_value_inr
-- distance_km
-- prep_time_min
-- rider_load
+### Median Imputation
 
-Missing numeric values were median-imputed.
+{anomaly_medians.to_frame("Median").to_markdown(floatfmt=".2f")}
 
-Order value showed strong right skew, with skewness of 11.1583.
+Missing numeric values after imputation: 0.
 
-### Model Comparison
+### Skewness
 
-| Method | Flagged | True Positives | Precision | Recall | F1 |
-|---|---:|---:|---:|---:|---:|
-| Z-Score on order value (|z| > 3) | 106 | 106 | 1.0000 | 0.8833 | 0.9381 |
-| IQR on order value | 205 | 106 | 0.5171 | 0.8833 | 0.6523 |
-| Isolation Forest (0.01) | 120 | 106 | 0.8833 | 0.8833 | 0.8833 |
+- Part A training skewness: {partA_skewness:.4f}
+- Combined cleaned skewness: {combined_skewness:.4f}
+
+### Anomaly Detection Comparison
+
+{anomaly_md}
+
+Z-score uses absolute z greater than 3.
+IQR uses the 1.5 times IQR fences.
+Isolation Forest uses contamination 0.01 and seed 42.
+
+Ground-truth labels are used only for scoring.
+
+## Task 4 - Sensitivity and Limits
 
 ### Isolation Forest Contamination Sensitivity
 
-| Contamination | Flagged | True Positives | Precision | Recall | F1 |
-|---|---:|---:|---:|---:|---:|
-| 0.005 | 60 | 60 | 1.0000 | 0.5000 | 0.6667 |
-| 0.010 | 120 | 106 | 0.8833 | 0.8833 | 0.8833 |
-| 0.020 | 240 | 110 | 0.4583 | 0.9167 | 0.6111 |
+{sensitivity_md}
 
-### Deployment Recommendation (under 120 words)
+### Deployment Recommendation
 
-The Z-score rule achieved the highest F1 score on this labeled dataset, but it
-uses only order value and should not be treated as a universal fraud or anomaly
-detector. The order-value distribution is strongly right-skewed (skewness 11.16),
-so mean and standard deviation can be distorted by extreme observations and may
-mask anomalies or produce unstable thresholds. IQR is more robust to skew but
-flagged many false positives in this evaluation. Isolation Forest at 1%
-contamination provides a multivariate alternative with balanced precision and
-recall. Before production deployment, validate against new labeled orders,
-monitor false positives, and review flagged orders with human oversight.
+{deployment_recommendation}
 
-## 4. Collaborative Filtering
+## Task 5 - Item-Based Collaborative Filtering
 
 ### Dataset
 
-The interaction dataset contained 19,694 user-restaurant ratings:
+- Ratings: {len(interactions):,}
+- Users: {n_users:,}
+- Restaurants: {n_restaurants}
+- Matrix sparsity: {sparsity:.4%}
+- Training ratings: {len(train_interactions):,}
+- Test ratings: {len(test_interactions):,}
 
-- Users: 2,996
-- Restaurants: 80
-- Rating scale: 1 to 5
-- Missing user-restaurant rating combinations: 91.7832% sparsity
+An 80/20 rating split was created using seed 42.
 
-An 80/20 train-test split was created using `random_state=42`.
+User means and item similarities were fitted using
+training ratings only. Missing mean-centred ratings
+were represented as zero for cosine similarity.
 
-The item-based collaborative filtering model used mean-centered user ratings,
-cosine similarity between restaurants, and up to 10 positive-similarity
-neighbor restaurants for prediction.
+Predictions use up to ten positively similar restaurants,
+with similarity ties resolved by smaller restaurant ID.
+
+The predicted rating is the user's mean plus the
+similarity-weighted mean-centred neighbour ratings,
+divided by the sum of absolute neighbour similarities.
 
 ### Test Evaluation
 
 | Model | Test RMSE |
 |---|---:|
-| Global-Mean Baseline | 1.1751 |
-| Item-Based Collaborative Filtering | 1.0055 |
+| Global-Mean Baseline | {baseline_rmse:.4f} |
+| Item-Based Collaborative Filtering | {item_rmse:.4f} |
 
-Item-based collaborative filtering reduced test RMSE by approximately 14.4%
-compared with the global-mean baseline.
+Item-based collaborative filtering reduced RMSE by
+{rmse_improvement:.2f}% relative to the global mean.
+
+Despite {sparsity:.4%} sparsity, shared restaurant-rating
+patterns provide useful personalized signals that the
+global-mean predictor ignores.
 
 ### Top-5 Restaurant Recommendations
 
-#### User 1
+The model was refitted on all ratings for final
+recommendations.
 
-| Rank | Restaurant | Predicted Rating |
-|---|---:|---:|
-| 1 | 71 | 2.4691 |
-| 2 | 58 | 2.3439 |
-| 3 | 56 | 2.2886 |
-| 4 | 46 | 2.2824 |
-| 5 | 6 | 2.2787 |
+{recommendations_md}
 
-#### User 2
-
-| Rank | Restaurant | Predicted Rating |
-|---|---:|---:|
-| 1 | 42 | 4.7815 |
-| 2 | 68 | 4.7236 |
-| 3 | 10 | 4.6988 |
-| 4 | 8 | 4.6801 |
-| 5 | 59 | 4.6446 |
-
-#### User 3
-
-| Rank | Restaurant | Predicted Rating |
-|---|---:|---:|
-| 1 | 1 | 4.0000 |
-| 2 | 11 | 4.0000 |
-| 3 | 12 | 4.0000 |
-| 4 | 13 | 4.0000 |
-| 5 | 14 | 4.0000 |
-
-Recommendations exclude restaurants already rated by each user and are sorted
-by predicted rating, with restaurant ID used as a tie-breaker.
+Restaurants already rated anywhere in the dataset
+are excluded. Predictions are compared after rounding
+to six decimals, with ties resolved by smaller
+restaurant ID.
 
 ### Limitations
 
-The interaction matrix is highly sparse, so many user-restaurant combinations
-have no direct rating evidence. New users and new restaurants face cold-start
-limitations. Predictions are estimates of preference, not guarantees of
-satisfaction. A production recommender should monitor recommendation quality
-and combine collaborative filtering with popularity, restaurant metadata,
-and contextual signals.
+High sparsity limits available neighbours.
+New users and restaurants face cold-start limitations.
+Predictions are preference estimates, not guarantees
+of satisfaction.
 
-## 5. Conclusion
+## Conclusion
 
-Part C developed customer behavior segments, used PCA to assess dimensionality
-reduction, compared order anomaly detection methods against labeled data, and
-evaluated item-based collaborative filtering against a global-mean baseline.
-
-The results demonstrate useful customer profiles, a high-performing order-value
-anomaly rule on the available labels, and improved rating prediction from
-collaborative filtering. Further validation is required before production use.
+Part C demonstrates customer segmentation, PCA,
+anomaly detection and item-based collaborative filtering
+using the required datasets and evaluation methods.
+Further independent validation is needed before
+production deployment.
 """
 
-REPORT_PATH.write_text(report_text, encoding="utf-8")
+REPORT_PATH.write_text(
+    report_text,
+    encoding="utf-8"
+)
 
 print("\nPART C REPORT CREATED")
 print("Path:", REPORT_PATH)
-print("File exists:", REPORT_PATH.exists())
 print("Report size:", REPORT_PATH.stat().st_size, "bytes")
-
-print("\nTASK 8 COMPLETED")
+print("Recommendation words:", len(
+    deployment_recommendation.split()
+))
+print("\nPART C COMPLETED")

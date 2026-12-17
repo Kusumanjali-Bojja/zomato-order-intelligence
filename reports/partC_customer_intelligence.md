@@ -1,152 +1,172 @@
+# Part C - Customer Intelligence
 
-# Part C — Customer Intelligence
-
-## 1. Customer Segmentation
+## Task 1 - Customer Segmentation
 
 ### Dataset and Features
 
-Customer behavior was analyzed using four features:
+Customers: 1,800
 
-- `monthly_orders`
-- `avg_order_value_inr`
-- `promo_share`
-- `late_night_share`
+Four behavioural features were standardized:
 
-The features were standardized before KMeans clustering to prevent variables
-with larger numerical scales from dominating the distance calculations.
+- monthly_orders
+- avg_order_value_inr
+- promo_share
+- late_night_share
 
-KMeans models with K values from 2 through 7 were evaluated using Within-Cluster
-Sum of Squares (WCSS) and the Dunn Index.
+K-Means used 10 initializations and random seed 42.
+
+The Dunn index was calculated as the minimum inter-cluster
+point distance divided by the maximum intra-cluster point
+distance.
 
 ### K Selection
 
-| K | WCSS | Dunn Index |
-|---|---:|---:|
-| 2 | 3587.0425 | 0.174048 |
-| 3 | 900.6426 | 0.334182 |
-| 4 | 811.7905 | 0.010842 |
-| 5 | 741.7513 | 0.013770 |
-| 6 | 702.1487 | 0.028165 |
-| 7 | 667.2131 | 0.028165 |
+|   K |      WCSS |   Dunn_Index |
+|----:|----------:|-------------:|
+|   2 | 3587.0425 |     0.174048 |
+|   3 |  900.6426 |     0.334182 |
+|   4 |  811.7905 |     0.010842 |
+|   5 |  741.7513 |     0.013770 |
+|   6 |  702.1487 |     0.028165 |
+|   7 |  667.2131 |     0.028165 |
 
-K=3 was selected because the WCSS reduction shows a substantial elbow at K=3,
-and K=3 also achieved the highest Dunn Index among the evaluated models.
+K=3 was selected because the WCSS reduction shows
+a substantial elbow at K=3, which also achieved the
+highest Dunn index.
 
-### Final Cluster Profiles
+## Task 2 - Segment Profiles and PCA
 
-| Cluster | Customers | Share | Monthly Orders | Avg Order Value (₹) | Promo Share | Late-Night Share | Segment |
-|---|---:|---:|---:|---:|---:|---:|---|
-| 0 | 338 | 18.78% | 5.076 | 647.268 | 0.150 | 0.402 | Premium Late-Night Customers |
-| 1 | 842 | 46.78% | 3.063 | 280.618 | 0.101 | 0.054 | Low-Frequency Value Customers |
-| 2 | 620 | 34.44% | 9.008 | 421.314 | 0.451 | 0.097 | Frequent Promo-Responsive Customers |
+### Original-Scale Cluster Profiles
+
+|   Cluster |   Customers |   Share (%) |   monthly_orders |   avg_order_value_inr |   promo_share |   late_night_share | Segment                             |
+|----------:|------------:|------------:|-----------------:|----------------------:|--------------:|-------------------:|:------------------------------------|
+|         0 |         338 |      18.780 |            5.076 |               647.268 |         0.150 |              0.402 | Premium Late-Night Customers        |
+|         1 |         842 |      46.780 |            3.063 |               280.618 |         0.101 |              0.054 | Low-Frequency Value Customers       |
+|         2 |         620 |      34.440 |            9.008 |               421.314 |         0.451 |              0.097 | Frequent Promo-Responsive Customers |
 
 ### Business Actions
 
-- **Premium Late-Night Customers:** Improve premium menu availability and late-night delivery experience.
+- **Premium Late-Night Customers:** Improve premium menu availability and late-night delivery.
 - **Low-Frequency Value Customers:** Offer value combos and targeted repeat-order campaigns.
-- **Frequent Promo-Responsive Customers:** Provide personalized promotions and loyalty incentives while monitoring discount costs.
+- **Frequent Promo-Responsive Customers:** Provide loyalty incentives while monitoring discount costs.
 
-These profiles describe behavioral groupings and should not be interpreted as fixed customer identities.
+### PCA Explained Variance
 
-## 2. PCA Dimensionality Reduction
+PCA was fitted on the four standardized features.
 
-PCA was applied to the standardized customer features.
+| Component   |   Explained Variance (%) |   Cumulative Variance (%) |
+|:------------|-------------------------:|--------------------------:|
+| PC1         |                  53.4105 |                   53.4105 |
+| PC2         |                  40.4573 |                   93.8679 |
+| PC3         |                   3.3699 |                   97.2378 |
+| PC4         |                   2.7622 |                  100.0000 |
 
-| Component | Explained Variance |
-|---|---:|
-| PC1 | 53.4105% |
-| PC2 | 40.4574% |
-| PC3 | 3.3699% |
-| PC4 | 2.7622% |
+The first two components explain
+93.87% of the variance.
 
-The first two components explain 93.87% of total variance.
-Three components explain 97.24%, exceeding the 95% target.
+Components needed to retain at least 95% variance:
+3.
 
-### Cluster Centroids in the First Two PCs
+### Two-Dimensional Cluster Centroids
 
-| Cluster | PC1 | PC2 |
-|---|---:|---:|
-| 0 | 1.433960 | 2.230463 |
-| 1 | -1.510578 | 0.039807 |
-| 2 | 1.269723 | -1.270023 |
+|   cluster |       PC1 |       PC2 |
+|----------:|----------:|----------:|
+|         0 |  1.433960 |  2.230463 |
+|         1 | -1.510578 |  0.039807 |
+|         2 |  1.269723 | -1.270023 |
 
 ### PCA Limitations
 
-PCA is a linear dimensionality-reduction method. It may fail to preserve nonlinear
-relationships in customer behavior. A two-dimensional projection retains about
-93.87% of the variance but omits some information and can distort distances or
-make clusters appear closer or more separated than they are in the full feature
-space. Clustering was therefore performed on the standardized original features,
-not on the two-dimensional PCA projection.
+PCA is linear and may fail to capture nonlinear
+relationships in customer behaviour.
+The two-dimensional projection omits
+6.13% of the variance and may
+distort distances between customer groups.
 
-## 3. Order Anomaly Detection
+## Task 3 - Anomaly Detection
 
-### Dataset and Preparation
+### Dataset Preparation
 
-The raw orders dataset contained 12,400 rows and 16 columns.
-There were 400 duplicate order IDs, so duplicate IDs were removed using
-`drop_duplicates(subset="order_id", keep="first")`, resulting in 12,000 unique orders.
+- Cleaned training orders: 9,568
+- Cleaned test orders: 2,392
+- Combined orders: 11,960
+- Matched ground-truth anomalies: 120
+- Missing ground-truth IDs: 0
 
-The anomaly truth dataset contained 120 unique labeled order IDs.
-After deduplication, 120 orders were labeled as anomalies.
+The cleaned Part A training and test datasets were
+combined before median imputation.
 
-The `order_value_inr` column was stored as text and converted to numeric.
-The anomaly models used:
+The five anomaly detection features were items,
+order_value_inr, distance_km, prep_time_min and rider_load.
 
-- items
-- order_value_inr
-- distance_km
-- prep_time_min
-- rider_load
+### Median Imputation
 
-Missing numeric values were median-imputed.
+|                 |   Median |
+|:----------------|---------:|
+| items           |     4.00 |
+| order_value_inr |   710.00 |
+| distance_km     |     3.55 |
+| prep_time_min   |    18.20 |
+| rider_load      |     2.00 |
 
-Order value showed strong right skew, with skewness of 11.1583.
+Missing numeric values after imputation: 0.
 
-### Model Comparison
+### Skewness
 
-| Method | Flagged | True Positives | Precision | Recall | F1 |
-|---|---:|---:|---:|---:|---:|
-| Z-Score on order value (|z| > 3) | 106 | 106 | 1.0000 | 0.8833 | 0.9381 |
-| IQR on order value | 205 | 106 | 0.5171 | 0.8833 | 0.6523 |
-| Isolation Forest (0.01) | 120 | 106 | 0.8833 | 0.8833 | 0.8833 |
+- Part A training skewness: 10.5778
+- Combined cleaned skewness: 10.4566
+
+### Anomaly Detection Comparison
+
+| Method                |   Flagged |   TP |   Precision |   Recall |     F1 |
+|:----------------------|----------:|-----:|------------:|---------:|-------:|
+| Z-Score               |       120 |  120 |      1.0000 |   1.0000 | 1.0000 |
+| IQR                   |       156 |  120 |      0.7692 |   1.0000 | 0.8696 |
+| Isolation Forest 0.01 |       120 |  117 |      0.9750 |   0.9750 | 0.9750 |
+
+Z-score uses absolute z greater than 3.
+IQR uses the 1.5 times IQR fences.
+Isolation Forest uses contamination 0.01 and seed 42.
+
+Ground-truth labels are used only for scoring.
+
+## Task 4 - Sensitivity and Limits
 
 ### Isolation Forest Contamination Sensitivity
 
-| Contamination | Flagged | True Positives | Precision | Recall | F1 |
-|---|---:|---:|---:|---:|---:|
-| 0.005 | 60 | 60 | 1.0000 | 0.5000 | 0.6667 |
-| 0.010 | 120 | 106 | 0.8833 | 0.8833 | 0.8833 |
-| 0.020 | 240 | 110 | 0.4583 | 0.9167 | 0.6111 |
+|   Contamination |   Flagged |   TP |   Precision |   Recall |     F1 |
+|----------------:|----------:|-----:|------------:|---------:|-------:|
+|           0.005 |        60 |   60 |      1.0000 |   0.5000 | 0.6667 |
+|           0.010 |       120 |  117 |      0.9750 |   0.9750 | 0.9750 |
+|           0.020 |       240 |  120 |      0.5000 |   1.0000 | 0.6667 |
 
-### Deployment Recommendation (under 120 words)
+### Deployment Recommendation
 
-The Z-score rule achieved the highest F1 score on this labeled dataset, but it
-uses only order value and should not be treated as a universal fraud or anomaly
-detector. The order-value distribution is strongly right-skewed (skewness 11.16),
-so mean and standard deviation can be distorted by extreme observations and may
-mask anomalies or produce unstable thresholds. IQR is more robust to skew but
-flagged many false positives in this evaluation. Isolation Forest at 1%
-contamination provides a multivariate alternative with balanced precision and
-recall. Before production deployment, validate against new labeled orders,
-monitor false positives, and review flagged orders with human oversight.
+I recommend Z-Score for an initial deployment because it achieved the highest observed F1 score (1.0000). Part A training order-value skewness was 10.5778, while combined cleaned skewness was 10.4566, confirming strong right skew. Extreme values can inflate the mean and standard deviation, masking anomalies under the Z-score rule. Z-score recall was 1.0000, with 0 labeled anomalies missed in this evaluation. Isolation Forest offers a multivariate alternative. These results are retrospective; validate on new labeled orders and monitor false positives before production use.
 
-## 4. Collaborative Filtering
+## Task 5 - Item-Based Collaborative Filtering
 
 ### Dataset
 
-The interaction dataset contained 19,694 user-restaurant ratings:
-
+- Ratings: 19,694
 - Users: 2,996
 - Restaurants: 80
-- Rating scale: 1 to 5
-- Missing user-restaurant rating combinations: 91.7832% sparsity
+- Matrix sparsity: 91.7832%
+- Training ratings: 15,755
+- Test ratings: 3,939
 
-An 80/20 train-test split was created using `random_state=42`.
+An 80/20 rating split was created using seed 42.
 
-The item-based collaborative filtering model used mean-centered user ratings,
-cosine similarity between restaurants, and up to 10 positive-similarity
-neighbor restaurants for prediction.
+User means and item similarities were fitted using
+training ratings only. Missing mean-centred ratings
+were represented as zero for cosine similarity.
+
+Predictions use up to ten positively similar restaurants,
+with similarity ties resolved by smaller restaurant ID.
+
+The predicted rating is the user's mean plus the
+similarity-weighted mean-centred neighbour ratings,
+divided by the sum of absolute neighbour similarities.
 
 ### Test Evaluation
 
@@ -155,59 +175,52 @@ neighbor restaurants for prediction.
 | Global-Mean Baseline | 1.1751 |
 | Item-Based Collaborative Filtering | 1.0055 |
 
-Item-based collaborative filtering reduced test RMSE by approximately 14.4%
-compared with the global-mean baseline.
+Item-based collaborative filtering reduced RMSE by
+14.44% relative to the global mean.
+
+Despite 91.7832% sparsity, shared restaurant-rating
+patterns provide useful personalized signals that the
+global-mean predictor ignores.
 
 ### Top-5 Restaurant Recommendations
 
-#### User 1
+The model was refitted on all ratings for final
+recommendations.
 
-| Rank | Restaurant | Predicted Rating |
-|---|---:|---:|
-| 1 | 71 | 2.4691 |
-| 2 | 58 | 2.3439 |
-| 3 | 56 | 2.2886 |
-| 4 | 46 | 2.2824 |
-| 5 | 6 | 2.2787 |
+|   User |   Rank |   Restaurant |   Predicted Rating |
+|-------:|-------:|-------------:|-------------------:|
+|      1 |      1 |           71 |           2.469076 |
+|      1 |      2 |           58 |           2.343936 |
+|      1 |      3 |           56 |           2.288605 |
+|      1 |      4 |           46 |           2.282392 |
+|      1 |      5 |            6 |           2.278685 |
+|      2 |      1 |           42 |           4.781524 |
+|      2 |      2 |           68 |           4.723649 |
+|      2 |      3 |           10 |           4.698831 |
+|      2 |      4 |            8 |           4.680101 |
+|      2 |      5 |           59 |           4.644614 |
+|      3 |      1 |            1 |           4.000000 |
+|      3 |      2 |           11 |           4.000000 |
+|      3 |      3 |           12 |           4.000000 |
+|      3 |      4 |           13 |           4.000000 |
+|      3 |      5 |           14 |           4.000000 |
 
-#### User 2
-
-| Rank | Restaurant | Predicted Rating |
-|---|---:|---:|
-| 1 | 42 | 4.7815 |
-| 2 | 68 | 4.7236 |
-| 3 | 10 | 4.6988 |
-| 4 | 8 | 4.6801 |
-| 5 | 59 | 4.6446 |
-
-#### User 3
-
-| Rank | Restaurant | Predicted Rating |
-|---|---:|---:|
-| 1 | 1 | 4.0000 |
-| 2 | 11 | 4.0000 |
-| 3 | 12 | 4.0000 |
-| 4 | 13 | 4.0000 |
-| 5 | 14 | 4.0000 |
-
-Recommendations exclude restaurants already rated by each user and are sorted
-by predicted rating, with restaurant ID used as a tie-breaker.
+Restaurants already rated anywhere in the dataset
+are excluded. Predictions are compared after rounding
+to six decimals, with ties resolved by smaller
+restaurant ID.
 
 ### Limitations
 
-The interaction matrix is highly sparse, so many user-restaurant combinations
-have no direct rating evidence. New users and new restaurants face cold-start
-limitations. Predictions are estimates of preference, not guarantees of
-satisfaction. A production recommender should monitor recommendation quality
-and combine collaborative filtering with popularity, restaurant metadata,
-and contextual signals.
+High sparsity limits available neighbours.
+New users and restaurants face cold-start limitations.
+Predictions are preference estimates, not guarantees
+of satisfaction.
 
-## 5. Conclusion
+## Conclusion
 
-Part C developed customer behavior segments, used PCA to assess dimensionality
-reduction, compared order anomaly detection methods against labeled data, and
-evaluated item-based collaborative filtering against a global-mean baseline.
-
-The results demonstrate useful customer profiles, a high-performing order-value
-anomaly rule on the available labels, and improved rating prediction from
-collaborative filtering. Further validation is required before production use.
+Part C demonstrates customer segmentation, PCA,
+anomaly detection and item-based collaborative filtering
+using the required datasets and evaluation methods.
+Further independent validation is needed before
+production deployment.
