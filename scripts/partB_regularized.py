@@ -1,184 +1,266 @@
 
+"""Fold-safe Ridge, Lasso and ElasticNet ETA experiments."""
+
 import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 
-from sklearn.compose import ColumnTransformer
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
-from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Ridge, Lasso, ElasticNet
-from sklearn.model_selection import KFold, cross_val_score
-
-from src.features import build_features
-
-# Load Part A data
-train = pd.read_csv("data/train.csv")
-
-# Frequency encoding from training data only
-freq_counts = train["restaurant_id"].value_counts().to_dict()
-
-train_features = build_features(train, freq_counts)
-
-y_train = train_features["delivery_time_min"]
-
-excluded_columns = [
-    "order_id",
-    "customer_id",
-    "restaurant_id",
-    "order_ts",
-    "delivery_time_min",
-    "cancelled",
-    "refund_issued",
-]
-
-X_train = train_features.drop(columns=excluded_columns)
-
-numeric_columns = X_train.select_dtypes(
-    include=["number"]
-).columns.tolist()
-
-categorical_columns = X_train.select_dtypes(
-    include=["object", "category", "str"]
-).columns.tolist()
-
-# Preprocessing
-numeric_pipeline = Pipeline([
-    ("imputer", SimpleImputer(strategy="median")),
-    ("scaler", StandardScaler()),
-])
-
-categorical_pipeline = Pipeline([
-    ("imputer", SimpleImputer(strategy="most_frequent")),
-    ("encoder", OneHotEncoder(
-        drop="first",
-        handle_unknown="ignore"
-    )),
-])
-
-preprocessor = ColumnTransformer([
-    ("numeric", numeric_pipeline, numeric_columns),
-    ("categorical", categorical_pipeline, categorical_columns),
-])
-
-# 5-fold CV
-cv = KFold(
-    n_splits=5,
-    shuffle=True,
-    random_state=42
+from sklearn.model_selection import (
+    train_test_split,
+    KFold,
+    GridSearchCV
+)
+from sklearn.metrics import (
+    mean_squared_error,
+    mean_absolute_error,
+    r2_score
 )
 
-# At least 8 alpha values on a logarithmic scale
-alpha_grid = np.logspace(-3, 3, 10)
+from src.eta_preprocessing import make_eta_pipeline
 
-models = {
-    "Ridge": Ridge(),
-    "Lasso": Lasso(max_iter=10000),
-    "ElasticNet": ElasticNet(
-        max_iter=10000,
-        l1_ratio=0.5
-    ),
-}
 
-results = {}
+def main():
 
-for model_name, model in models.items():
+    # 1. Load training data only
 
-    print(f"\n{model_name} REGULARIZATION CV")
-
-    best_alpha = None
-    best_rmse = float("inf")
-
-    for alpha in alpha_grid:
-
-        pipeline = Pipeline([
-            ("preprocessor", preprocessor),
-            ("model", model.set_params(alpha=alpha)),
-        ])
-
-        scores = cross_val_score(
-            pipeline,
-            X_train,
-            y_train,
-            cv=cv,
-            scoring="neg_root_mean_squared_error",
-            n_jobs=-1
-        )
-
-        mean_rmse = -scores.mean()
-
-        print(
-            f"alpha={alpha:.5f} | "
-            f"CV RMSE={mean_rmse:.4f}"
-        )
-
-        if mean_rmse < best_rmse:
-            best_rmse = mean_rmse
-            best_alpha = alpha
-
-    results[model_name] = {
-        "alpha": best_alpha,
-        "cv_rmse": best_rmse,
-    }
-
-    print("Best alpha:", best_alpha)
-    print("Best CV RMSE:", round(best_rmse, 4))
-
-print("\nREGULARIZED MODEL SUMMARY")
-
-for name, result in results.items():
-    print(
-        name,
-        "| Best alpha:", result["alpha"],
-        "| CV RMSE:", round(result["cv_rmse"], 4)
+    train = pd.read_csv(
+        PROJECT_ROOT / "data" / "train.csv"
     )
 
-# Fit best Lasso configuration on all training data
-best_lasso_alpha = results["Lasso"]["alpha"]
+    X = train.drop(columns=["delivery_time_min"])
+    y = train["delivery_time_min"]
 
-lasso_pipeline = Pipeline([
-    ("preprocessor", preprocessor),
-    ("model", Lasso(
-        alpha=best_lasso_alpha,
-        max_iter=10000
-    )),
-])
+    # 2. Common validation split
 
-lasso_pipeline.fit(X_train, y_train)
+    X_fit, X_val, y_fit, y_val = train_test_split(
+        X,
+        y,
+        test_size=0.2,
+        random_state=42
+    )
 
-feature_names = (
-    lasso_pipeline.named_steps["preprocessor"]
-    .get_feature_names_out()
-)
+    print("=" * 65)
+    print("ETA REGULARIZED REGRESSION")
+    print("=" * 65)
 
-coefficients = (
-    lasso_pipeline.named_steps["model"].coef_
-)
+    print("Training rows:", len(X))
+    print("Fit rows:", len(X_fit))
+    print("Validation rows:", len(X_val))
 
-nonzero_features = [
-    (name, coef)
-    for name, coef in zip(feature_names, coefficients)
-    if abs(coef) > 1e-8
-]
+    # 3. Preserve original alpha search
 
-zero_count = sum(
-    abs(coef) <= 1e-8
-    for coef in coefficients
-)
+    alpha_grid = np.logspace(-3, 3, 10)
 
-print("\nLASSO FEATURE SELECTION")
-print("Total transformed features:", len(coefficients))
-print("Zero coefficients:", zero_count)
-print("Non-zero coefficients:", len(nonzero_features))
+    cv = KFold(
+        n_splits=5,
+        shuffle=True,
+        random_state=42
+    )
 
-print("\nNON-ZERO LASSO FEATURES")
+    models = {
+        "Ridge": Ridge(),
 
-for name, coef in nonzero_features:
-    print(name, round(coef, 4))
+        "Lasso": Lasso(
+            max_iter=10000
+        ),
 
-print("\nREGULARIZATION EXPERIMENT COMPLETED!")
+        "ElasticNet": ElasticNet(
+            max_iter=10000,
+            l1_ratio=0.5
+        )
+    }
+
+    results = []
+    best_pipelines = {}
+
+    # 4. Tune each model inside fit subset
+
+    for name, model in models.items():
+
+        print(f"\n--- {name.upper()} CROSS-VALIDATION ---")
+
+        pipeline = make_eta_pipeline(
+            model,
+            linear_family=True
+        )
+
+        search = GridSearchCV(
+            estimator=pipeline,
+            param_grid={
+                "model__alpha": alpha_grid
+            },
+            scoring="neg_root_mean_squared_error",
+            cv=cv,
+            n_jobs=-1,
+            refit=True,
+            error_score="raise"
+        )
+
+        search.fit(X_fit, y_fit)
+
+        cv_results = search.cv_results_
+
+        for i, params in enumerate(cv_results["params"]):
+
+            alpha = params["model__alpha"]
+            mean_rmse = -cv_results["mean_test_score"][i]
+            std_rmse = cv_results["std_test_score"][i]
+
+            print(
+                f"alpha={alpha:.6f} | "
+                f"CV RMSE={mean_rmse:.6f} | "
+                f"STD={std_rmse:.6f}"
+            )
+
+        best_alpha = search.best_params_["model__alpha"]
+        best_cv_rmse = -search.best_score_
+
+        best_cv_std = cv_results[
+            "std_test_score"
+        ][search.best_index_]
+
+        best_pipeline = search.best_estimator_
+
+        best_pipelines[name] = best_pipeline
+
+        # Verify fit-only frequency learning
+
+        frequency_total = sum(
+            best_pipeline.named_steps[
+                "features"
+            ].freq_counts_.values()
+        )
+
+        assert frequency_total == len(X_fit)
+
+        # 5. Independent validation evaluation
+
+        predictions = best_pipeline.predict(X_val)
+
+        rmse = np.sqrt(
+            mean_squared_error(y_val, predictions)
+        )
+
+        mae = mean_absolute_error(
+            y_val, predictions
+        )
+
+        r2 = r2_score(
+            y_val, predictions
+        )
+
+        results.append({
+            "model": name,
+            "best_alpha": best_alpha,
+            "cv_rmse": best_cv_rmse,
+            "cv_std": best_cv_std,
+            "val_rmse": rmse,
+            "val_mae": mae,
+            "val_r2": r2
+        })
+
+        print(f"\n--- {name.upper()} BEST RESULTS ---")
+
+        print("Best alpha:", best_alpha)
+        print("Best CV RMSE:", round(best_cv_rmse, 6))
+        print("CV STD:", round(best_cv_std, 6))
+        print("Validation RMSE:", round(rmse, 6))
+        print("Validation MAE:", round(mae, 6))
+        print("Validation R2:", round(r2, 6))
+        print("Fit frequency total:", frequency_total)
+
+    # 6. Compare regularized models
+
+    comparison = pd.DataFrame(
+        results
+    ).sort_values("val_rmse")
+
+    print("\n--- REGULARIZED MODEL COMPARISON ---")
+
+    print(
+        comparison.round(6).to_string(index=False)
+    )
+
+    print(
+        "\nBest regularized validation model:",
+        comparison.iloc[0]["model"]
+    )
+
+    # 7. Lasso feature selection
+
+    lasso_pipeline = best_pipelines["Lasso"]
+
+    feature_names = (
+        lasso_pipeline.named_steps["preprocessor"]
+        .get_feature_names_out()
+    )
+
+    coefficients = (
+        lasso_pipeline.named_steps["model"].coef_
+    )
+
+    assert len(feature_names) == len(coefficients)
+
+    coefficient_table = pd.DataFrame({
+        "feature": feature_names,
+        "coefficient": coefficients
+    })
+
+    coefficient_table["absolute_coefficient"] = (
+        coefficient_table["coefficient"].abs()
+    )
+
+    zero_features = coefficient_table[
+        coefficient_table["absolute_coefficient"] <= 1e-8
+    ]
+
+    nonzero_features = coefficient_table[
+        coefficient_table["absolute_coefficient"] > 1e-8
+    ].sort_values(
+        "absolute_coefficient",
+        ascending=False
+    )
+
+    print("\n--- LASSO FEATURE SELECTION ---")
+
+    print("Total features:", len(coefficients))
+    print("Zero coefficients:", len(zero_features))
+    print("Non-zero coefficients:", len(nonzero_features))
+
+    print(
+        "Feature elimination (%):",
+        round(
+            100 * len(zero_features) / len(coefficients),
+            4
+        )
+    )
+
+    print("\n--- NON-ZERO LASSO FEATURES ---")
+
+    print(
+        nonzero_features[
+            ["feature", "coefficient"]
+        ].round(6).to_string(index=False)
+    )
+
+    print("\n--- ZERO LASSO FEATURES ---")
+
+    print(
+        zero_features["feature"].to_string(index=False)
+    )
+
+    print("\nHeld-out test dataset used: NO")
+    print("Saved model overwritten: NO")
+    print("Experiment log overwritten: NO")
+
+    print("\nREGULARIZATION EXPERIMENTS COMPLETED")
+
+
+if __name__ == "__main__":
+    main()

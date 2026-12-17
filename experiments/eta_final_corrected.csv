@@ -1,0 +1,2 @@
+run_id,model,data_version,params_json,cv_rmse_mean,cv_rmse_std,val_rmse,test_rmse,test_mae,test_r2,notes
+FINAL_ETA_V2,Lasso,36d96ffe54cd047906ccdbb84b6eac932f3fd67033a5465f75761f3c2a9b60ef,"{""alpha"": 0.021544346900318832, ""max_iter"": 10000}",,,4.7747762559169376,4.915343432645081,3.5276746203370943,0.8889344069648984,Corrected final model; selected on validation RMSE; test audit re-evaluation

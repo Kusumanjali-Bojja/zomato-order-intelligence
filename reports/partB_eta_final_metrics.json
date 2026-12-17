@@ -1,0 +1,121 @@
+{
+  "model": "Lasso",
+  "alpha": 0.021544346900318832,
+  "training_rows": 9568,
+  "test_rows": 2392,
+  "train_sha256": "36d96ffe54cd047906ccdbb84b6eac932f3fd67033a5465f75761f3c2a9b60ef",
+  "test_sha256": "1f948266327a5df7b49d728e8ac5362a1060faf2b267970306dc2e7e5cd77c32",
+  "model_sha256": "7200c01cdead0b3c30c2c87ff7793ecd03b2ec62d3531602df3b0de8c579174c",
+  "validation": {
+    "rmse": 4.7747762559169376,
+    "mae": 3.475399256963477,
+    "r2": 0.8886344549999695
+  },
+  "test": {
+    "rmse": 4.915343432645081,
+    "mae": 3.5276746203370943,
+    "r2": 0.8889344069648984
+  },
+  "baseline_test": {
+    "rmse": 14.749624085190185,
+    "mae": 11.361671228859297,
+    "r2": -7.762137640887623e-05
+  },
+  "baseline_improvement_pct": 66.67478842677433,
+  "design_matrix_rank": 32,
+  "design_matrix_columns": 32,
+  "zero_coefficients": 15,
+  "nonzero_coefficients": 16,
+  "residuals": {
+    "mean": -0.048788389420682816,
+    "std": 4.915101296403244,
+    "min": -16.07341998658081,
+    "max": 53.511527230153256
+  },
+  "city_metrics": [
+    {
+      "city": "Bengaluru",
+      "rows": 518,
+      "rmse": 4.623361189915122,
+      "mae": 3.4719766039684803
+    },
+    {
+      "city": "Delhi",
+      "rows": 450,
+      "rmse": 4.730033261287306,
+      "mae": 3.3610197613386137
+    },
+    {
+      "city": "Hyderabad",
+      "rows": 426,
+      "rmse": 4.924407994637764,
+      "mae": 3.408427741939227
+    },
+    {
+      "city": "Mumbai",
+      "rows": 525,
+      "rmse": 4.819132861837466,
+      "mae": 3.548234412788745
+    },
+    {
+      "city": "Pune",
+      "rows": 473,
+      "rmse": 5.465379074600721,
+      "mae": 3.8318004938860017
+    }
+  ],
+  "distance_metrics": [
+    {
+      "distance_band": "long (>8 km)",
+      "rows": 219,
+      "rmse": 5.795059538450374,
+      "mae": 4.451723819119702
+    },
+    {
+      "distance_band": "medium (3-8 km)",
+      "rows": 1132,
+      "rmse": 4.296161037720619,
+      "mae": 3.414915882407403
+    },
+    {
+      "distance_band": "missing distance",
+      "rows": 91,
+      "rmse": 13.777212667911108,
+      "mae": 10.180486373239967
+    },
+    {
+      "distance_band": "short (0-3 km)",
+      "rows": 950,
+      "rmse": 3.5940542909014823,
+      "mae": 2.8117485648516825
+    }
+  ],
+  "sample_predictions": [
+    {
+      "actual": 44.0,
+      "predicted": 49.50086772188172,
+      "absolute_error": 5.500867721881718
+    },
+    {
+      "actual": 60.5,
+      "predicted": 56.91299931614845,
+      "absolute_error": 3.5870006838515494
+    },
+    {
+      "actual": 57.0,
+      "predicted": 59.05922911641604,
+      "absolute_error": 2.0592291164160414
+    },
+    {
+      "actual": 38.6,
+      "predicted": 35.467878640385905,
+      "absolute_error": 3.1321213596140964
+    },
+    {
+      "actual": 58.0,
+      "predicted": 58.589113757786805,
+      "absolute_error": 0.5891137577868051
+    }
+  ],
+  "evaluation_note": "Audit re-evaluation of previously used held-out test data. Model selected using validation RMSE before test evaluation."
+}

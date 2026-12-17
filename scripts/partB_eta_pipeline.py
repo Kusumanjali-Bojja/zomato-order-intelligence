@@ -1,184 +1,274 @@
 
+"""ETA Linear Regression and KNN experiments.
+
+All preprocessing is fitted within each training fold.
+The held-out test dataset is not used for model selection.
+"""
+
 import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 
-from sklearn.compose import ColumnTransformer
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
-from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LinearRegression
-
-from src.features import build_features
-
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
 from sklearn.neighbors import KNeighborsRegressor
-from sklearn.model_selection import KFold, cross_val_score
-# Load Part A train and test data
-train = pd.read_csv("data/train.csv")
-test = pd.read_csv("data/test.csv")
-
-# Restaurant frequency counts from training data only
-freq_counts = train["restaurant_id"].value_counts().to_dict()
-
-# Build engineered features
-train_features = build_features(train, freq_counts)
-test_features = build_features(test, freq_counts)
-
-# Target
-y_train = train_features["delivery_time_min"]
-y_test = test_features["delivery_time_min"]
-
-# Columns that must NOT be model inputs
-excluded_columns = [
-    "order_id",
-    "customer_id",
-    "restaurant_id",
-    "order_ts",
-    "delivery_time_min",
-    "cancelled",
-    "refund_issued",
-]
-
-# Model input columns
-X_train = train_features.drop(columns=excluded_columns)
-X_test = test_features.drop(columns=excluded_columns)
-
-# Numerical and categorical columns
-numeric_columns = X_train.select_dtypes(
-    include=["number"]
-).columns.tolist()
-
-categorical_columns = X_train.select_dtypes(
-    include=["object", "category", "str"]
-).columns.tolist()
-
-# Numerical preprocessing
-numeric_pipeline = Pipeline([
-    ("imputer", SimpleImputer(strategy="median")),
-    ("scaler", StandardScaler()),
-])
-
-# Categorical preprocessing
-categorical_pipeline = Pipeline([
-    ("imputer", SimpleImputer(strategy="most_frequent")),
-    ("encoder", OneHotEncoder(
-        drop="first",
-        handle_unknown="ignore"
-    )),
-])
-
-# Combine preprocessing
-preprocessor = ColumnTransformer([
-    ("numeric", numeric_pipeline, numeric_columns),
-    ("categorical", categorical_pipeline, categorical_columns),
-])
-
-# Full model pipeline
-eta_pipeline = Pipeline([
-    ("preprocessor", preprocessor),
-    ("model", LinearRegression()),
-])
-
-print("TRAINING INPUT SHAPE:", X_train.shape)
-print("TEST INPUT SHAPE:", X_test.shape)
-print("NUMERICAL FEATURES:", numeric_columns)
-print("CATEGORICAL FEATURES:", categorical_columns)
-
-print("\nPREPROCESSING PIPELINE CREATED!")
-
-# TASK 4: FIRST ETA MODEL - LINEAR REGRESSION
-
-# Split training data into training and validation sets
-X_fit, X_val, y_fit, y_val = train_test_split(
-    X_train,
-    y_train,
-    test_size=0.20,
-    random_state=42
+from sklearn.model_selection import (
+    train_test_split,
+    KFold,
+    cross_val_score,
+)
+from sklearn.metrics import (
+    mean_squared_error,
+    mean_absolute_error,
+    r2_score,
 )
 
-print("\nLINEAR REGRESSION TRAINING")
+from src.eta_preprocessing import make_eta_pipeline
 
-print("Model training rows:", len(X_fit))
-print("Validation rows:", len(X_val))
 
-# Train the pipeline
-eta_pipeline.fit(X_fit, y_fit)
+def main():
 
-# Predict validation delivery times
-val_predictions = eta_pipeline.predict(X_val)
+    # 1. Load training data only
 
-# Calculate validation metrics
-val_rmse = np.sqrt(mean_squared_error(y_val, val_predictions))
-val_mae = mean_absolute_error(y_val, val_predictions)
-val_r2 = r2_score(y_val, val_predictions)
-
-print("\nLINEAR REGRESSION VALIDATION RESULTS")
-print("Validation RMSE:", round(val_rmse, 4))
-print("Validation MAE:", round(val_mae, 4))
-print("Validation R2:", round(val_r2, 4))
-
-print("\nFIRST ETA MODEL TRAINED SUCCESSFULLY!")
-
-# TASK 5: KNN REGRESSION WITH 5-FOLD CROSS-VALIDATION
-
-print("\nKNN REGRESSION CROSS-VALIDATION")
-
-# Five-fold cross-validation with reproducible shuffling
-cv = KFold(
-    n_splits=5,
-    shuffle=True,
-    random_state=42
-)
-
-knn_results = []
-
-# Test odd k values from 3 through 31
-for k in range(3, 32, 2):
-
-    knn_pipeline = Pipeline([
-        ("preprocessor", preprocessor),
-        ("model", KNeighborsRegressor(n_neighbors=k))
-    ])
-
-    scores = cross_val_score(
-        knn_pipeline,
-        X_train,
-        y_train,
-        cv=cv,
-        scoring="neg_root_mean_squared_error",
-        n_jobs=-1
+    train = pd.read_csv(
+        PROJECT_ROOT / "data" / "train.csv"
     )
 
-    mean_rmse = -scores.mean()
-    std_rmse = scores.std()
+    X = train.drop(columns=["delivery_time_min"])
+    y = train["delivery_time_min"]
 
-    knn_results.append({
-        "k": k,
-        "mean_cv_rmse": mean_rmse,
-        "std_cv_rmse": std_rmse
-    })
+    # 2. Create consistent validation split
+
+    X_fit, X_val, y_fit, y_val = train_test_split(
+        X,
+        y,
+        test_size=0.2,
+        random_state=42
+    )
+
+    print("=" * 65)
+    print("ETA LINEAR REGRESSION AND KNN")
+    print("=" * 65)
+
+    print("Training rows:", len(X))
+    print("Fit rows:", len(X_fit))
+    print("Validation rows:", len(X_val))
+
+    # 3. Mean baseline on the same validation split
+
+    baseline_predictions = np.full(
+        len(y_val),
+        y_fit.mean()
+    )
+
+    baseline_rmse = np.sqrt(
+        mean_squared_error(
+            y_val,
+            baseline_predictions
+        )
+    )
+
+    print("\n--- VALIDATION BASELINE ---")
+    print("Mean baseline RMSE:",
+          round(baseline_rmse, 6))
+
+    # 4. Linear Regression
+
+    linear_pipeline = make_eta_pipeline(
+        LinearRegression(),
+        linear_family=True
+    )
+
+    linear_pipeline.fit(X_fit, y_fit)
+
+    linear_predictions = linear_pipeline.predict(X_val)
+
+    linear_rmse = np.sqrt(
+        mean_squared_error(
+            y_val,
+            linear_predictions
+        )
+    )
+
+    linear_mae = mean_absolute_error(
+        y_val,
+        linear_predictions
+    )
+
+    linear_r2 = r2_score(
+        y_val,
+        linear_predictions
+    )
+
+    print("\n--- LINEAR REGRESSION ---")
+
+    print("Validation RMSE:", round(linear_rmse, 6))
+    print("Validation MAE:", round(linear_mae, 6))
+    print("Validation R2:", round(linear_r2, 6))
 
     print(
-        f"k={k:2d} | "
-        f"Mean CV RMSE={mean_rmse:.4f} | "
-        f"Std={std_rmse:.4f}"
+        "RMSE improvement (%):",
+        round(
+            100 * (1 - linear_rmse / baseline_rmse),
+            4
+        )
     )
 
-# Find best k using CV only
-best_knn = min(
-    knn_results,
-    key=lambda result: result["mean_cv_rmse"]
-)
+    # 5. Verify actual linear design matrix
 
-print("\nBEST KNN CONFIGURATION")
-print("Best k:", best_knn["k"])
-print("Best CV RMSE:", round(best_knn["mean_cv_rmse"], 4))
+    engineered = (
+        linear_pipeline.named_steps["features"]
+        .transform(X_fit)
+    )
 
-print("\nKNN CROSS-VALIDATION COMPLETED!")
+    encoded = (
+        linear_pipeline.named_steps["preprocessor"]
+        .transform(engineered)
+    )
+
+    if hasattr(encoded, "toarray"):
+        encoded = encoded.toarray()
+
+    matrix = np.column_stack([
+        np.ones(len(encoded)),
+        encoded
+    ])
+
+    rank = np.linalg.matrix_rank(matrix)
+
+    print("\n--- LINEAR MATRIX RANK ---")
+    print("Columns including intercept:", matrix.shape[1])
+    print("Matrix rank:", rank)
+
+    assert rank == matrix.shape[1]
+
+    print("Full rank: PASSED")
+
+    # 6. KNN hyperparameter comparison
+    # Tune only within the fit subset.
+
+    cv = KFold(
+        n_splits=5,
+        shuffle=True,
+        random_state=42
+    )
+
+    knn_results = []
+
+    print("\n--- KNN CROSS-VALIDATION ---")
+
+    for k in range(3, 32, 2):
+
+        knn_pipeline = make_eta_pipeline(
+            KNeighborsRegressor(n_neighbors=k),
+            linear_family=True
+        )
+
+        scores = -cross_val_score(
+            knn_pipeline,
+            X_fit,
+            y_fit,
+            cv=cv,
+            scoring="neg_root_mean_squared_error",
+            n_jobs=-1,
+            error_score="raise"
+        )
+
+        knn_results.append({
+            "k": k,
+            "cv_rmse_mean": scores.mean(),
+            "cv_rmse_std": scores.std()
+        })
+
+        print(
+            f"k={k:2d} | "
+            f"CV RMSE={scores.mean():.6f} | "
+            f"STD={scores.std():.6f}",
+            flush=True
+        )
+
+    results = pd.DataFrame(knn_results)
+
+    best_row = results.loc[
+        results["cv_rmse_mean"].idxmin()
+    ]
+
+    best_k = int(best_row["k"])
+
+    print("\n--- BEST KNN CONFIGURATION ---")
+
+    print("Best k:", best_k)
+    print("Best CV RMSE:",
+          round(best_row["cv_rmse_mean"], 6))
+    print("CV standard deviation:",
+          round(best_row["cv_rmse_std"], 6))
+
+    # 7. Evaluate tuned KNN on the same validation set
+
+    best_knn = make_eta_pipeline(
+        KNeighborsRegressor(n_neighbors=best_k),
+        linear_family=True
+    )
+
+    best_knn.fit(X_fit, y_fit)
+
+    knn_predictions = best_knn.predict(X_val)
+
+    knn_rmse = np.sqrt(
+        mean_squared_error(
+            y_val,
+            knn_predictions
+        )
+    )
+
+    knn_mae = mean_absolute_error(
+        y_val,
+        knn_predictions
+    )
+
+    knn_r2 = r2_score(
+        y_val,
+        knn_predictions
+    )
+
+    print("\n--- KNN VALIDATION RESULTS ---")
+    print("Validation RMSE:", round(knn_rmse, 6))
+    print("Validation MAE:", round(knn_mae, 6))
+    print("Validation R2:", round(knn_r2, 6))
+
+    # 8. Compare models on identical validation data
+
+    comparison = pd.DataFrame([
+        {
+            "model": "LinearRegression",
+            "rmse": linear_rmse,
+            "mae": linear_mae,
+            "r2": linear_r2
+        },
+        {
+            "model": f"KNN(k={best_k})",
+            "rmse": knn_rmse,
+            "mae": knn_mae,
+            "r2": knn_r2
+        }
+    ]).sort_values("rmse")
+
+    print("\n--- VALIDATION MODEL COMPARISON ---")
+    print(comparison.round(6).to_string(index=False))
+
+    print("\nBest validation model:",
+          comparison.iloc[0]["model"])
+
+    print("\nHeld-out test dataset used: NO")
+    print("Saved model overwritten: NO")
+    print("Experiment log overwritten: NO")
+
+    print("\nLINEAR AND KNN EXPERIMENTS COMPLETED")
+
+
+if __name__ == "__main__":
+    main()

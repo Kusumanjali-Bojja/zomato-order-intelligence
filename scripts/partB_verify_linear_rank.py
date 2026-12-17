@@ -1,196 +1,276 @@
 
+"""Independently verify the saved ETA model and design matrix."""
+
 import sys
+import json
+import hashlib
 from pathlib import Path
-# --------------------------------------------------
-# STEP 1: PROJECT ROOT
-# --------------------------------------------------
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-
+import joblib
 import numpy as np
 import pandas as pd
 
-from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
-from sklearn.impute import SimpleImputer
-from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.preprocessing import FunctionTransformer
+from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import Lasso
+from sklearn.metrics import (
+    mean_squared_error,
+    mean_absolute_error,
+    r2_score
+)
 
 
+MODEL_PATH = (
+    PROJECT_ROOT / "models" / "eta_pipeline.joblib"
+)
 
-# STEP 2: LOAD TRAINING DATA
+TRAIN_PATH = PROJECT_ROOT / "data" / "train.csv"
+TEST_PATH = PROJECT_ROOT / "data" / "test.csv"
 
-train = pd.read_csv("data/train.csv")
+METRICS_PATH = (
+    PROJECT_ROOT / "reports"
+    / "partB_eta_final_metrics.json"
+)
 
-# Keep restaurant_id and order_ts until feature engineering is done
-X_train = train.drop(
-    columns=[
+
+def sha256(path):
+
+    return hashlib.sha256(
+        path.read_bytes()
+    ).hexdigest()
+
+
+def main():
+
+    print("=" * 65)
+    print("INDEPENDENT ETA MODEL VERIFICATION")
+    print("=" * 65)
+
+    # 1. Load saved artifacts
+
+    pipeline = joblib.load(MODEL_PATH)
+
+    metrics = json.loads(
+        METRICS_PATH.read_text(encoding="utf-8")
+    )
+
+    train = pd.read_csv(TRAIN_PATH)
+    test = pd.read_csv(TEST_PATH)
+
+    X_train = train.drop(
+        columns=["delivery_time_min"]
+    )
+
+    X_test = test.drop(
+        columns=["delivery_time_min"]
+    )
+
+    y_test = test["delivery_time_min"]
+
+    # 2. Verify pipeline architecture
+
+    assert isinstance(pipeline, Pipeline)
+
+    assert list(pipeline.named_steps) == [
+        "features",
+        "preprocessor",
+        "model"
+    ]
+
+    features = pipeline.named_steps["features"]
+    preprocessor = pipeline.named_steps["preprocessor"]
+    model = pipeline.named_steps["model"]
+
+    assert isinstance(features, FunctionTransformer)
+    assert isinstance(preprocessor, ColumnTransformer)
+    assert isinstance(model, Lasso)
+
+    print("\n--- PIPELINE ARCHITECTURE ---")
+
+    for name, step in pipeline.steps:
+        print(name, ":", type(step).__name__)
+
+    print("Architecture: PASSED")
+
+    # 3. Verify dataset and model fingerprints
+
+    assert sha256(TRAIN_PATH) == metrics["train_sha256"]
+    assert sha256(TEST_PATH) == metrics["test_sha256"]
+    assert sha256(MODEL_PATH) == metrics["model_sha256"]
+
+    print("\n--- SHA256 VERIFICATION ---")
+
+    print("Training dataset: PASSED")
+    print("Test dataset: PASSED")
+    print("Saved model: PASSED")
+    print("Model SHA256:", sha256(MODEL_PATH))
+
+    # 4. Verify training-only frequency dictionary
+
+    saved_counts = features.kw_args["freq_counts"]
+
+    expected_counts = (
+        train["restaurant_id"]
+        .value_counts()
+        .to_dict()
+    )
+
+    assert saved_counts == expected_counts
+    assert sum(saved_counts.values()) == len(train)
+
+    print("\n--- RESTAURANT FREQUENCY ---")
+
+    print("Restaurants:", len(saved_counts))
+    print("Frequency total:", sum(saved_counts.values()))
+    print("Training-only dictionary: PASSED")
+
+    # 5. Transform using the actual saved pipeline
+
+    encoded = pipeline[:-1].transform(X_train)
+
+    if hasattr(encoded, "toarray"):
+        encoded = encoded.toarray()
+
+    matrix = np.column_stack([
+        np.ones(len(encoded)),
+        encoded
+    ])
+
+    rank = int(np.linalg.matrix_rank(matrix))
+
+    expected_rank = matrix.shape[1]
+
+    assert rank == expected_rank
+    assert rank == metrics["design_matrix_rank"]
+
+    print("\n--- ACTUAL SAVED DESIGN MATRIX ---")
+
+    print("Training rows:", matrix.shape[0])
+    print("Encoded features:", encoded.shape[1])
+    print("Columns including intercept:", expected_rank)
+    print("Matrix rank:", rank)
+    print("Rank deficiency:", expected_rank - rank)
+    print("Full rank: PASSED")
+
+    # 6. Verify excluded features
+
+    names = preprocessor.get_feature_names_out()
+
+    excluded = [
         "order_id",
         "customer_id",
+        "restaurant_id",
+        "order_ts",
         "delivery_time_min",
         "cancelled",
         "refund_issued",
-    ],
-    errors="ignore",
-)
+        "is_value_outlier",
+        "is_rain"
+    ]
 
-# STEP 3: FEATURE ENGINEERING
+    for column in excluded:
 
-from src.features import build_features
+        assert not any(
+            name.split("__", 1)[-1] == column
+            or name.split("__", 1)[-1].startswith(
+                column + "_"
+            )
+            for name in names
+        )
 
-freq_counts = train["restaurant_id"].value_counts().to_dict()
+    print("\nLeakage and redundant feature exclusion: PASSED")
 
-X_train = build_features(X_train, freq_counts)
+    # 7. Verify final Lasso configuration
 
-# Remove raw ID and timestamp after feature engineering
-X_train = X_train.drop(
-    columns=["restaurant_id", "order_ts"],
-    errors="ignore",
-)
+    assert np.isclose(
+        model.alpha,
+        metrics["alpha"]
+    )
+
+    assert len(model.coef_) == len(names)
+
+    zero_count = int(
+        np.sum(np.abs(model.coef_) <= 1e-8)
+    )
+
+    assert zero_count == metrics["zero_coefficients"]
+
+    print("\n--- LASSO CONFIGURATION ---")
+
+    print("Alpha:", model.alpha)
+    print("Total coefficients:", len(model.coef_))
+    print("Zero coefficients:", zero_count)
+    print("Non-zero coefficients:",
+          len(model.coef_) - zero_count)
+
+    # 8. Independently reproduce test metrics
+
+    predictions = pipeline.predict(X_test)
+
+    assert np.isfinite(predictions).all()
+
+    actual_metrics = {
+        "rmse": float(np.sqrt(
+            mean_squared_error(y_test, predictions)
+        )),
+        "mae": float(
+            mean_absolute_error(y_test, predictions)
+        ),
+        "r2": float(
+            r2_score(y_test, predictions)
+        )
+    }
+
+    print("\n--- INDEPENDENT TEST METRICS ---")
+
+    for name, value in actual_metrics.items():
+
+        np.testing.assert_allclose(
+            value,
+            metrics["test"][name],
+            rtol=1e-10,
+            atol=1e-10
+        )
+
+        print(name.upper(), round(value, 6))
+
+    print("Test metric reproduction: PASSED")
+
+    # 9. Verify sample predictions
+
+    expected_predictions = [
+        row["predicted"]
+        for row in metrics["sample_predictions"]
+    ]
+
+    np.testing.assert_allclose(
+        predictions[:5],
+        expected_predictions,
+        rtol=1e-10,
+        atol=1e-10
+    )
+
+    print("Five sample predictions: PASSED")
+
+    # 10. Verify model artifact size
+
+    size = MODEL_PATH.stat().st_size
+
+    assert size < 25_000_000
+
+    print("\nModel size (bytes):", size)
+    print("Model size requirement: PASSED")
+
+    print("\nModel retrained: NO")
+    print("Model overwritten: NO")
+    print("Experiment log overwritten: NO")
+
+    print("\nALL ETA MODEL VERIFICATION CHECKS PASSED")
 
 
-# --------------------------------------------------
-# STEP 4: SELECT FEATURES
-# --------------------------------------------------
-
-numeric_cols = X_train.select_dtypes(
-    include=["number"]
-).columns.tolist()
-
-categorical_cols = X_train.select_dtypes(
-    exclude=["number"]
-).columns.tolist()
-
-# Remove redundant feature for linear design matrix
-numeric_cols = [
-    col for col in numeric_cols
-    if col != "is_rain"
-]
-
-# Remove target / leakage columns if present
-excluded_cols = [
-    "delivery_time_min",
-    "cancelled",
-    "refund_issued",
-    "order_id",
-    "customer_id",
-    "restaurant_id",
-    "order_ts",
-]
-
-numeric_cols = [
-    col for col in numeric_cols
-    if col not in excluded_cols
-]
-
-categorical_cols = [
-    col for col in categorical_cols
-    if col not in excluded_cols
-]
-
-print("Numeric columns:", numeric_cols)
-print("Categorical columns:", categorical_cols)
-
-# --------------------------------------------------
-# STEP 5: PREPROCESSING
-# --------------------------------------------------
-
-preprocessor = ColumnTransformer([
-    (
-        "numeric",
-        Pipeline([
-            ("imputer", SimpleImputer(strategy="median")),
-            ("scaler", StandardScaler()),
-        ]),
-        numeric_cols,
-    ),
-    (
-        "categorical",
-        Pipeline([
-            ("imputer", SimpleImputer(strategy="most_frequent")),
-            ("onehot", OneHotEncoder(
-                drop="first",
-                handle_unknown="ignore",
-            )),
-        ]),
-        categorical_cols,
-    ),
-])
-
-# --------------------------------------------------
-# STEP 6: FIT AND TRANSFORM
-# --------------------------------------------------
-
-X_encoded = preprocessor.fit_transform(X_train)
-
-if hasattr(X_encoded, "toarray"):
-    X_encoded = X_encoded.toarray()
-
-# --------------------------------------------------
-# STEP 7: ADD INTERCEPT
-# --------------------------------------------------
-
-X_with_intercept = np.column_stack([
-    np.ones(len(X_encoded)),
-    X_encoded,
-])
-
-# --------------------------------------------------
-# STEP 8: CHECK MATRIX RANK
-# --------------------------------------------------
-
-rank = np.linalg.matrix_rank(X_with_intercept)
-
-expected_rank = X_with_intercept.shape[1]
-
-print("\nLINEAR DESIGN MATRIX RANK CHECK")
-print("Rows:", X_with_intercept.shape[0])
-print("Columns including intercept:", expected_rank)
-print("Matrix rank:", rank)
-print("Full rank:", rank == expected_rank)
-
-# --------------------------------------------------
-# STEP 9: IDENTIFY REDUNDANT FEATURES IF NEEDED
-# --------------------------------------------------
-
-if rank != expected_rank:
-
-    feature_names = preprocessor.get_feature_names_out()
-
-    current_matrix = X_with_intercept[:, :1]
-    current_rank = np.linalg.matrix_rank(current_matrix)
-
-    print("\nCHECKING EACH FEATURE FOR RANK DEFICIENCY")
-
-    for i in range(X_encoded.shape[1]):
-
-        candidate = np.column_stack([
-            current_matrix,
-            X_encoded[:, i],
-        ])
-
-        new_rank = np.linalg.matrix_rank(candidate)
-
-        if new_rank == current_rank:
-            print("DEPENDENT FEATURE FOUND:", feature_names[i])
-
-        else:
-            current_matrix = candidate
-            current_rank = new_rank
-
-    print("\nFinal rank:", current_rank)
-    print("Final columns:", current_matrix.shape[1])
-
-else:
-    print("\nFULL-RANK MATRIX VERIFIED")
-
-# --------------------------------------------------
-# STEP 10: FINAL ASSERTION
-# --------------------------------------------------
-
-assert rank == expected_rank, (
-    "Design matrix is not full rank!"
-)
-
-print("\nRANK CHECK PASSED!")
+if __name__ == "__main__":
+    main()

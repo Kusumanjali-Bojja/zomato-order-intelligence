@@ -1,4 +1,6 @@
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
@@ -25,12 +27,16 @@ def build_features(df, freq_counts):
     df = df.copy()
 
     # Step 2: Join restaurant information
-    restaurants = pd.read_csv("data/restaurants.csv")
+    project_root = Path(__file__).resolve().parents[1]
+    restaurants = pd.read_csv(
+        project_root / "data" / "restaurants.csv"
+    )
 
     df = df.merge(
         restaurants,
         on="restaurant_id",
-        how="left"
+        how="left",
+        validate="many_to_one"
     )
 
     # Step 3: Extract hour from order timestamp

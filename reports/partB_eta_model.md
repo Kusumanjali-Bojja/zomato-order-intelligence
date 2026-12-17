@@ -1,241 +1,415 @@
+
 # Part B — ETA Delivery-Time Prediction
 
 ## 1. Project Overview
 
 **Project:** Zomato Order Intelligence Platform
-**Component:** Delivery-Time Prediction (ETA Regression)
-**Task:** Predict food delivery time in minutes using order, restaurant, distance, weather, and operational information.
 
-The objective is to develop a regression model that estimates delivery time accurately while avoiding data leakage and maintaining a reliable evaluation process.
+**Component:** ETA Regression
+
+**Objective:** Predict delivery time in minutes while maintaining
+reproducible preprocessing, leakage prevention and reliable model evaluation.
+
+**Final selected model:** Lasso Regression
 
 ### Dataset
 
 | Dataset | Rows |
 |---|---:|
-| Original dataset | 12,400 |
-| Cleaned dataset | 11,960 |
+| Original orders | 12,400 |
+| Cleaned orders | 11,960 |
 | Training dataset | 9,568 |
 | Held-out test dataset | 2,392 |
+| Model fitting subset | 7,654 |
+| Common validation subset | 1,914 |
 
-The training and test datasets were created during Part A. The same held-out test set was retained throughout model development.
+The original Part A train/test split was preserved.
+The common validation split uses random_state=42.
 
-### Target Variable
-
-`delivery_time_min`
-
-The target represents the actual delivery time in minutes.
-
----
+Target variable: `delivery_time_min`.
 
 ## 2. Data Leakage Prevention
 
-Data leakage occurs when information unavailable at prediction time, or information derived from the target or future outcomes, enters the model.
+### Complete Leakage Register
 
-The following leakage controls were applied.
-
-| Feature | Decision | Reason |
+| Original column | Treatment | Reason |
 |---|---|---|
-| order_id | Excluded | Unique identifier with no meaningful generalizable ETA information |
-| customer_id | Excluded | Avoid customer memorization and identity-based shortcuts |
-| restaurant_id | Transformed | Used for training-only restaurant frequency; raw ID excluded from model inputs |
-| order_ts | Transformed | Extracted hour, peak-hour flag, and cyclic time features; raw timestamp excluded |
-| delivery_time_min | Excluded from X | Target variable |
-| cancelled | Excluded | Future outcome information |
-| refund_issued | Excluded | Post-order outcome information |
-| prep_time_min | Included | Assumed available at ETA generation time |
-| rider_load | Included | Assumed available at ETA generation time |
-| distance_km | Included | Delivery route distance |
-| order_value_inr | Included | Order characteristic |
-| items | Included | Order characteristic |
-| promo_used | Included | Order characteristic |
-| weather | Included | Weather information |
-| payment_mode | Included | Order characteristic |
-| city | Included | Location context |
+| order_id | Excluded | Unique identifier |
+| customer_id | Excluded | Avoid customer memorization |
+| restaurant_id | Transformed | Metadata lookup and training-only frequency |
+| order_ts | Transformed | Hour, peak-hour and cyclic features |
+| city | Included | Location information |
+| items | Included | Order quantity |
+| order_value_inr | Included | Order value |
+| distance_km | Included | Delivery distance |
+| prep_time_min | Conditional | Estimated preparation time must be available at inference |
+| rider_load | Conditional | Current rider workload must be available at inference |
+| weather | Included | Weather conditions |
+| payment_mode | Included | Payment selection |
+| promo_used | Included | Promotion status |
+| delivery_time_min | Target | Never included in model inputs |
+| cancelled | Excluded | Future outcome |
+| refund_issued | Excluded | Post-order outcome |
 
-**Availability assumption:** Preparation time and rider load are included under the assumption that they are available when the ETA is generated. If the live application cannot access these features at prediction time, the model must be retrained without them or redesigned for the actual prediction stage.
+Additional exclusions:
 
-Restaurant frequency was calculated using training data only. Unknown restaurant IDs map to frequency zero.
+- `is_value_outlier`: audit-only indicator.
+- Raw restaurant ID and timestamp after feature engineering.
+- `is_rain` from linear-family model inputs because it is
+  redundant with weather dummy variables.
 
----
+The `is_rain` feature remains available for constructing the
+distance-rain interaction and for tree-family models.
+
+### Fold-safe preprocessing
+
+The original implementation calculated restaurant frequencies
+before internal validation and cross-validation splitting.
+
+The corrected implementation uses ETAFeatureTransformer in
+`src/eta_features.py`.
+
+Each cross-validation fold learns restaurant frequencies only
+from its own fitting subset.
+
+Imputation, scaling and categorical encoding are also fitted
+inside each model pipeline.
+
+The final saved model uses restaurant frequencies calculated
+from all 9,568 training records.
+
+No test outcomes are used for fitting or hyperparameter selection.
+
+### Prediction-time availability
+
+Preparation time and rider load are assumed to represent
+information available when the ETA is generated.
+
+If actual future preparation duration is used instead of an
+available estimate, it would constitute leakage.
+
+This assumption must be validated before real deployment.
 
 ## 3. Feature Engineering
 
-Feature engineering was implemented in:
+Implemented in `src/features.py`.
 
-`src/features.py`
-
-The `build_features(df, freq_counts)` function creates the following features:
+The function `build_features(df, freq_counts)` creates:
 
 | Feature | Description |
 |---|---|
 | hour | Hour extracted from order timestamp |
-| is_peak_hour | 1 for hours 19, 20, and 21; otherwise 0 |
-| hour_sin | Cyclic sine encoding of hour |
-| hour_cos | Cyclic cosine encoding of hour |
-| restaurant_frequency | Restaurant occurrence count from training data |
+| is_peak_hour | 1 for hours 19, 20 and 21 |
+| hour_sin | sin(2*pi*hour/24) |
+| hour_cos | cos(2*pi*hour/24) |
+| restaurant_frequency | Count from fitting data |
 | is_rain | 1 for rain or heavy rain |
 | distance_rain_interaction | Distance multiplied by rain indicator |
-| distance_band | Short, medium, or long distance category |
+| distance_band | Short, medium or long |
 | cuisine | Restaurant cuisine |
 | rating | Restaurant rating |
-| avg_prep_min | Restaurant average preparation time |
-| price_tier | Restaurant price tier |
+| avg_prep_min | Average restaurant preparation time |
+| price_tier | Restaurant price category |
 
-Restaurant metadata was joined using `restaurant_id`.
+Distance bands:
 
-Feature verification confirmed that row counts were preserved:
+- Short: greater than 0 and up to 3 km.
+- Medium: greater than 3 and up to 8 km.
+- Long: greater than 8 km.
 
-- Training: 9,568 rows before and after feature engineering
-- Testing: 2,392 rows before and after feature engineering
+Restaurant metadata is joined using restaurant_id with
+many-to-one merge validation.
 
-The saved model pipeline includes feature engineering as its first step.
+Unknown restaurant IDs receive frequency zero.
 
----
+The restaurant metadata path is resolved relative to the
+project source file rather than the working directory.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| Training rows preserved | 9,568 |
+| Test rows preserved | 2,392 |
+| Restaurant metadata IDs | 240 |
+| Final frequency total | 9,568 |
+| Validation fit frequency total | 7,654 |
+| Cyclic encoding verification | Passed |
+| Peak-hour boundary verification | Passed |
+| Distance-band boundary verification | Passed |
+| Unknown restaurant frequency | Zero |
+| Working-directory portability | Passed |
 
 ## 4. Preprocessing
 
-The following preprocessing was implemented using scikit-learn pipelines.
+Shared preprocessing is implemented in
+`src/eta_preprocessing.py`.
 
-### Numeric features
+### Linear-family models
 
-- Median imputation
-- StandardScaler normalization
+- Median imputation for numerical inputs.
+- StandardScaler for numerical inputs.
+- Most-frequent imputation for categorical inputs.
+- OneHotEncoder with drop="first".
+- Unknown categories handled using handle_unknown="ignore".
+- Redundant is_rain input excluded.
 
-### Categorical features
+Used for Linear Regression, Ridge, Lasso, ElasticNet and KNN.
 
-- Most-frequent-value imputation
-- OneHotEncoder
-- `drop="first"` for the linear regression family
-- `handle_unknown="ignore"` to handle unseen categories
+### Tree-family models
 
-Preprocessing was fitted on training data and applied to validation or test data without fitting on those evaluation datasets.
+- Median numerical imputation.
+- Most-frequent categorical imputation.
+- OneHotEncoder without dropping reference categories.
+- No numerical scaling because tree splits do not require it.
+- is_rain retained.
 
----
+Used for Decision Tree, Random Forest and XGBoost.
+
+### Final model inputs
+
+15 numerical inputs:
+
+items, order_value_inr, distance_km, prep_time_min,
+rider_load, promo_used, rating, avg_prep_min, price_tier,
+hour, is_peak_hour, hour_sin, hour_cos,
+restaurant_frequency, distance_rain_interaction.
+
+5 categorical inputs:
+
+city, weather, payment_mode, cuisine, distance_band.
+
+Final transformed feature count: 31.
 
 ## 5. Baseline Model
 
-A mean-based ETA baseline was established before advanced modeling.
+The baseline predicts the mean delivery time of the fitting
+dataset.
 
-| Metric | Result |
+| Evaluation | Baseline RMSE |
 |---|---:|
-| Training mean ETA | 53.92 minutes |
-| Baseline RMSE | 14.7496 minutes |
-| Target RMSE after 30% improvement | 10.3247 minutes |
+| Common validation | 14.309301 |
+| Held-out test | 14.749624 |
 
-The final selected model achieved a substantially lower RMSE than the baseline.
+The validation baseline uses the 7,654-row fitting subset.
 
----
+The test baseline uses the complete 9,568-row training dataset.
+
+The project target is at least 30% RMSE reduction.
+
+The final model achieves 66.6748% test RMSE reduction.
 
 ## 6. Model Development and Validation
 
-An 80/20 validation split was created from the training data using random state 42.
+All corrected candidate models were evaluated using the same
+1,914-row validation subset.
 
-| Dataset | Rows |
-|---|---:|
-| Model fitting subset | 7,654 |
-| Validation subset | 1,914 |
-
-The held-out test dataset was not used for model tuning or selection.
+Hyperparameter tuning uses only the 7,654-row fitting subset.
 
 ### Validation Model Comparison
 
-| Model | Validation RMSE | Validation MAE | Validation R² |
-|---|---:|---:|---:|
-| Linear Regression | 4.7807 | 3.4753 | 0.8884 |
-| Random Forest | 5.2652 | 3.8999 | 0.8646 |
-| XGBoost | 4.9718 | 3.6198 | 0.8793 |
+| Model | Validation RMSE |
+|---|---:|
+| Mean baseline | 14.309301 |
+| Linear Regression | 4.780783 |
+| KNN | 7.080845 |
+| Ridge - regularization search | 4.779846 |
+| Lasso | 4.774776 |
+| ElasticNet | 4.779026 |
+| Decision Tree | 8.022118 |
+| Random Forest - default | 5.247462 |
+| XGBoost | 5.002800 |
+| Ridge - grid search | 4.780328 |
+| Random Forest - tuned | 5.191379 |
 
-Linear Regression achieved the lowest RMSE on the fixed validation split and was selected as the final ETA model.
+Lasso achieved the lowest validation RMSE.
+
+### Linear Regression
+
+| Metric | Result |
+|---|---:|
+| Validation RMSE | 4.780783 |
+| Validation MAE | 3.475164 |
+| Validation R2 | 0.888354 |
+| Matrix rank including intercept | 32/32 |
+
+The corrected design matrix is full rank.
 
 ### KNN Regression
 
-KNN was evaluated using 5-fold shuffled cross-validation with random state 42.
+Odd k values from 3 to 31 were evaluated using shuffled
+5-fold cross-validation with random_state=42.
 
-Odd values of k from 3 to 31 were tested.
+| Metric | Result |
+|---|---:|
+| Best k | 15 |
+| Best CV RMSE | 7.229301 |
+| CV standard deviation | 0.176843 |
+| Validation RMSE | 7.080845 |
+| Validation MAE | 5.412059 |
+| Validation R2 | 0.755085 |
 
-| k | CV RMSE |
-|---:|---:|
-| 3 | 7.5381 |
-| 5 | 7.1392 |
-| 7 | 6.9745 |
-| 9 | 6.8840 |
-| 11 | 6.8518 |
-| 13 | 6.8403 |
-| 15 | 6.8269 |
-| 17 | 6.8352 |
-| 19 | 6.8433 |
-| 21 | 6.8553 |
-| 23 | 6.8677 |
-| 25 | 6.8874 |
-| 27 | 6.8980 |
-| 29 | 6.9238 |
-| 31 | 6.9461 |
-
-Best KNN configuration: k = 15
-Best CV RMSE: 6.8269
+KNN performed worse than the linear-family alternatives.
 
 ### Regularized Regression
 
-Ridge, Lasso, and ElasticNet were evaluated using 5-fold cross-validation over a logarithmic alpha grid.
+Ten logarithmically spaced alpha values between 0.001 and
+1000 were evaluated for each model using 5-fold CV.
 
-| Model | Best alpha | CV RMSE |
+ElasticNet used l1_ratio=0.5.
+
+| Model | Best alpha | CV RMSE | CV SD | Validation RMSE |
+|---|---:|---:|---:|---:|
+| Ridge | 2.154435 | 4.810758 | 0.131806 | 4.779846 |
+| Lasso | 0.021544 | 4.805306 | 0.130245 | 4.774776 |
+| ElasticNet | 0.001000 | 4.810322 | 0.131931 | 4.779026 |
+
+Ridge applies L2 regularization.
+
+Lasso applies L1 regularization and can shrink coefficients
+to zero.
+
+ElasticNet combines L1 and L2 regularization.
+
+The validation-stage Lasso model produced 13 zero coefficients
+among 31 transformed features.
+
+ElasticNet selected the lower alpha search boundary.
+Further search was not performed because the existing
+candidates already substantially exceeded the baseline target.
+
+### Decision Tree and Random Forest
+
+| Metric | Decision Tree | Random Forest |
 |---|---:|---:|
-| Ridge | 10.0 | 4.7939 |
-| Lasso | 0.021544 | 4.7904 |
-| ElasticNet | 0.004642 | 4.7931 |
+| Training RMSE | 0.000000 | 1.959526 |
+| Validation RMSE | 8.022118 | 5.247462 |
+| Validation MAE | 5.988819 | 3.888758 |
+| Validation R2 | 0.685643 | 0.865493 |
+| Train-validation RMSE gap | 8.022118 | 3.287936 |
 
-Ridge reduces coefficient magnitude to control overfitting. Lasso can shrink coefficients to zero and therefore perform feature selection. ElasticNet combines L1 and L2 regularization.
+Decision Tree depth: 34.
 
-Lasso produced 16 zero coefficients among 32 transformed features.
+Decision Tree leaves: 7,519.
 
-### Random Forest
+The default Random Forest uses 300 trees, bootstrap sampling
+and random_state=42.
 
-Random Forest was trained using 300 trees, bootstrap sampling, and out-of-bag evaluation.
+Random Forest OOB R2: 0.868063.
 
-| Metric | Result |
-|---|---:|
-| OOB R² | 0.8681 |
-| Validation RMSE | 5.2652 |
-| Validation MAE | 3.8999 |
-| Validation R² | 0.8646 |
+The single tree exhibits substantial overfitting.
+Random Forest reduces the generalization gap through averaging.
+
+OOB performance is supplementary because preprocessing was
+fitted on the complete fitting subset.
+
+### Random Forest Feature Importance
+
+Impurity and permutation importance were compared using
+the same transformed feature representation.
+
+Permutation importance uses five repeats and random_state=42.
+
+| Feature | Impurity | Permutation RMSE increase | Permutation SD |
+|---|---:|---:|---:|
+| distance_km | 0.622966 | 10.271908 | 0.097003 |
+| prep_time_min | 0.146382 | 3.269012 | 0.091957 |
+| distance_rain_interaction | 0.055594 | 1.480313 | 0.060013 |
+| rider_load | 0.028429 | 0.770350 | 0.060320 |
+| is_peak_hour | 0.021421 | 0.704352 | 0.049232 |
+
+Both methods identified the same five leading features.
+
+Impurity importance may favor certain feature types.
+Permutation importance can be affected by correlated features.
+
+Independent permutation of transformed columns may create
+feature combinations that do not occur naturally.
+
+These importance values describe predictive associations,
+not causal effects.
 
 ### XGBoost
 
-XGBoost was trained using the fixed validation split and early stopping.
+Configuration:
+
+- Objective: reg:squarederror.
+- Evaluation metric: RMSE.
+- Maximum boosting rounds: 1000.
+- Learning rate: 0.05.
+- Maximum depth: 6.
+- Subsample: 0.8.
+- Column subsample: 0.8.
+- Early stopping patience: 30 rounds.
+- Random state: 42.
+
+Early stopping uses a separate split inside the fitting subset.
+
+| Dataset | Rows |
+|---|---:|
+| Inner training | 6,123 |
+| Inner early-stopping subset | 1,531 |
+| Full fitting subset | 7,654 |
+| Common validation | 1,914 |
 
 | Metric | Result |
 |---|---:|
-| Best iteration | 137 |
-| Best validation RMSE during training | 4.9718 |
-| Validation RMSE | 4.9718 |
-| Validation MAE | 3.6198 |
-| Validation R² | 0.8793 |
+| Best iteration, zero-based | 133 |
+| Selected boosting rounds | 134 |
+| Actual rounds before stopping | 164 |
+| Inner stopping RMSE | 5.126302 |
+| Inner training RMSE at best iteration | 3.835565 |
+| Refit training RMSE | 4.004207 |
+| Common validation RMSE | 5.002800 |
+| Common validation MAE | 3.641747 |
+| Common validation R2 | 0.877744 |
 
-Early stopping selected the iteration with the best validation performance.
+The selected 134 boosting rounds were refitted using all
+7,654 fitting records.
 
----
+The common validation subset was not used for early stopping.
 
 ## 7. Hyperparameter Search
 
-### Grid Search — Ridge Regression
+All corrected searches use:
 
-Eight alpha values were tested using 5-fold cross-validation.
+- Five-fold cross-validation.
+- shuffle=True.
+- random_state=42.
+- Negative root mean squared error scoring.
+- Fold-safe feature engineering and preprocessing.
+- The 7,654-row fitting subset only.
 
-| Parameter | Best value |
-|---|---|
-| alpha | 10 |
+### GridSearchCV - Ridge
 
-Best CV RMSE: 4.7998
+Alpha search space:
 
-Total fits: 40
+0.001, 0.01, 0.1, 1, 10, 100, 500, 1000.
 
-### Randomized Search — Random Forest
+| Metric | Result |
+|---|---:|
+| Configurations | 8 |
+| CV fits | 40 |
+| Best alpha | 1 |
+| Best CV RMSE | 4.810787 |
+| CV standard deviation | 0.131553 |
+| Validation RMSE | 4.780328 |
+| Validation MAE | 3.474989 |
+| Validation R2 | 0.888375 |
 
-Twenty parameter configurations were tested using 5-fold cross-validation.
+### RandomizedSearchCV - Random Forest
+
+Search space:
+
+- n_estimators: 100, 150, 200, 250.
+- max_depth: None, 10, 20, 30.
+- min_samples_split: 2, 5, 10.
+- min_samples_leaf: 1, 2, 4.
+- max_features: sqrt, 0.7, 1.0.
 
 Best parameters:
 
-| Parameter | Best value |
+| Parameter | Value |
 |---|---|
 | n_estimators | 200 |
 | max_depth | 30 |
@@ -243,240 +417,388 @@ Best parameters:
 | min_samples_leaf | 2 |
 | max_features | 0.7 |
 
-Best CV RMSE: 5.2526
+| Metric | Result |
+|---|---:|
+| Configurations | 20 |
+| CV fits | 100 |
+| Best CV RMSE | 5.330763 |
+| CV standard deviation | 0.099820 |
+| Validation RMSE | 5.191379 |
+| Validation MAE | 3.837557 |
+| Validation R2 | 0.868353 |
 
-Total fits: 100
+Total corrected HPO configurations: 28.
+
+Total corrected CV fits: 140.
+
+Best-estimator refits: 2.
 
 ### Experiment Log
 
-Saved at:
+Canonical path:
 
 `experiments/experiment_log.csv`
 
-The experiment log contains 29 records and 11 columns.
+| Record category | Count |
+|---|---:|
+| Historical Ridge | 8 |
+| Historical Random Forest | 20 |
+| Historical final Linear Regression | 1 |
+| Corrected Ridge | 8 |
+| Corrected Random Forest | 20 |
+| Corrected final Lasso | 1 |
+| Total | 58 |
 
-Each record includes:
+The canonical log contains 11 columns:
 
-- run_id
-- model
-- data_version SHA256
-- params_json
-- cv_rmse_mean
-- cv_rmse_std
-- val_rmse
-- test_rmse
-- test_mae
-- test_r2
-- notes
+run_id, model, data_version, params_json, cv_rmse_mean,
+cv_rmse_std, val_rmse, test_rmse, test_mae, test_r2, notes.
 
-Test metrics remain blank for all hyperparameter-search experiments.
+All 58 run IDs are unique.
 
-Training data SHA-256:
+Test metrics are blank for all 56 HPO records.
 
-`36d96ffe54cd047906ccdbb84b6eac932f3fd67033a5465f75761f3c2a9b60ef`
+Supporting artifacts:
 
----
+- experiments/eta_experiment_log_historical.csv
+- experiments/eta_hpo_corrected.csv
+- experiments/eta_final_corrected.csv
+
+Historical and corrected evaluation protocols are explicitly
+identified in the notes column.
+
+The two protocols should not be treated as one directly
+comparable hyperparameter search.
+
+The reconciliation script is idempotent and preserves the
+original historical log byte-for-byte.
+
+Training dataset SHA256:
+
+36d96ffe54cd047906ccdbb84b6eac932f3fd67033a5465f75761f3c2a9b60ef
 
 ## 8. Final Model Selection
 
-Linear Regression was selected because it achieved the lowest RMSE on the fixed validation split.
+Lasso Regression was selected based on the lowest corrected
+validation RMSE.
 
-The selected pipeline was then fitted using all 9,568 training rows.
+Final hyperparameters:
 
-The held-out test dataset was used for final evaluation only.
+- alpha: 0.021544346900318832.
+- max_iter: 10000.
 
----
+| Metric | Linear Regression | Lasso |
+|---|---:|---:|
+| Corrected validation RMSE | 4.780783 | 4.774776 |
+| Corrected validation MAE | 3.475164 | 3.475399 |
+| Corrected validation R2 | 0.888354 | 0.888634 |
+
+The accuracy difference is small.
+
+Lasso was selected because it combines slightly lower
+validation RMSE with a sparser coefficient representation.
+
+The selected hyperparameters were frozen before final
+audit test evaluation.
+
+The final pipeline was refitted on all 9,568 training records.
 
 ## 9. Final Test Evaluation
 
 | Metric | Result |
 |---|---:|
 | Test rows | 2,392 |
-| Test RMSE | 4.9226 minutes |
-| Test MAE | 3.5394 minutes |
-| Test R² | 0.8886 |
+| Test RMSE | 4.915343 |
+| Test MAE | 3.527675 |
+| Test R2 | 0.888934 |
+| Baseline test RMSE | 14.749624 |
+| Baseline test MAE | 11.361671 |
+| RMSE reduction | 66.6748% |
 
-The final model's RMSE is substantially below the baseline RMSE of 14.7496 minutes.
+RMSE improvement is calculated as:
 
-Relative RMSE reduction compared with the baseline is approximately 66.6%.
+100 * (1 - model_RMSE / baseline_RMSE).
 
-The model exceeds the project target of a 30% RMSE reduction.
+The model exceeds the required 30% RMSE improvement.
 
----
+### Historical comparison
+
+| Metric | Historical Linear Regression | Corrected Lasso |
+|---|---:|---:|
+| Test RMSE | 4.922600 | 4.915343 |
+| Test MAE | 3.539400 | 3.527675 |
+| Test R2 | 0.888600 | 0.888934 |
+
+The corrected model provides a marginal accuracy improvement.
+
+The main improvements are evaluation methodology,
+full-rank preprocessing and coefficient sparsity.
+
+### Evaluation disclosure
+
+The held-out test dataset was previously evaluated during
+the historical implementation.
+
+The corrected results are therefore an audit re-evaluation,
+not a completely unseen first evaluation.
+
+The corrected model was selected using validation results,
+and no additional tuning was performed using its test metrics.
 
 ## 10. Residual Analysis
 
-Residual definition:
+Residual = actual delivery time - predicted delivery time.
 
-Actual delivery time − Predicted delivery time
-
-| Residual Metric | Result |
+| Statistic | Minutes |
 |---|---:|
-| Mean | -0.0394 minutes |
-| Standard deviation | 4.9225 minutes |
-| Minimum | -16.7231 minutes |
-| Maximum | 53.5371 minutes |
+| Mean | -0.048788 |
+| Standard deviation | 4.915101 |
+| Minimum | -16.073420 |
+| Maximum | 53.511527 |
 
-The residual mean is close to zero, indicating little overall signed bias.
+The near-zero mean indicates little average signed bias.
 
-The maximum positive residual indicates at least one order whose actual delivery time was substantially greater than its predicted time. This demonstrates that although average performance is strong, some individual predictions can still have large errors.
+However, individual predictions may have substantial errors.
 
----
+The largest positive residual indicates significant
+underestimation for at least one delivery.
 
 ## 11. Performance by City
 
 | City | Orders | RMSE | MAE |
 |---|---:|---:|---:|
-| Bengaluru | 518 | 4.6192 | 3.4716 |
-| Delhi | 450 | 4.7482 | 3.3749 |
-| Hyderabad | 426 | 4.9362 | 3.4250 |
-| Mumbai | 525 | 4.8272 | 3.5655 |
-| Pune | 473 | 5.4700 | 3.8445 |
+| Bengaluru | 518 | 4.623361 | 3.471977 |
+| Delhi | 450 | 4.730033 | 3.361020 |
+| Hyderabad | 426 | 4.924408 | 3.408428 |
+| Mumbai | 525 | 4.819133 | 3.548234 |
+| Pune | 473 | 5.465379 | 3.831800 |
 
-Pune has the highest RMSE among the five cities. Bengaluru has the lowest.
+Total evaluated orders: 2,392.
 
-City-wise differences suggest that delivery conditions and operational characteristics may vary across locations.
+Bengaluru has the lowest RMSE.
 
----
+Pune has the highest RMSE.
+
+All five cities have RMSE below 5.5 minutes.
 
 ## 12. Performance by Distance Band
 
-Distance bands were defined as:
-
-- Short: 0–3 km
-- Medium: 3–8 km
-- Long: greater than 8 km
-- Missing distance: separate group
-
-| Distance Band | Orders | RMSE | MAE |
+| Distance band | Orders | RMSE | MAE |
 |---|---:|---:|---:|
-| Short (0–3 km) | 950 | 3.5940 | 2.8230 |
-| Medium (3–8 km) | 1,132 | 4.3027 | 3.4257 |
-| Long (>8 km) | 219 | 5.8072 | 4.4526 |
-| Missing distance | 91 | 13.8080 | 10.2357 |
+| Short (0-3 km) | 950 | 3.594054 | 2.811749 |
+| Medium (3-8 km) | 1,132 | 4.296161 | 3.414916 |
+| Long (>8 km) | 219 | 5.795060 | 4.451724 |
+| Missing distance | 91 | 13.777213 | 10.180486 |
 
-Prediction error increases as delivery distance increases.
+Total evaluated orders: 2,392.
 
-The missing-distance group has substantially higher error than the other groups. This suggests that missing distance is an important data-quality limitation and should be addressed before production deployment.
+Prediction error increases with delivery distance.
 
----
+Missing-distance orders represent approximately 3.80%
+of the test dataset but contribute approximately 29.9%
+of total squared prediction error.
+
+Their RMSE is approximately 2.80 times the overall RMSE.
+
+Missing distance is the most important observed data-quality
+limitation.
 
 ## 13. Sample Predictions
 
-| Actual ETA | Predicted ETA | Absolute Error |
-|---:|---:|---:|
-| 44.00 | 50.01 | 6.01 |
-| 60.50 | 57.35 | 3.15 |
-| 57.00 | 58.83 | 1.83 |
-| 38.60 | 34.97 | 3.63 |
-| 58.00 | 58.34 | 0.34 |
+| Actual ETA | Predicted ETA | Absolute error |
+|---|---:|---:|
+| 44.000000 | 49.500868 | 5.500868 |
+| 60.500000 | 56.912999 | 3.587001 |
+| 57.000000 | 59.059229 | 2.059229 |
+| 38.600000 | 35.467879 | 3.132121 |
+| 58.000000 | 58.589114 | 0.589114 |
 
-These examples show that predictions can be close to actual delivery times, while some individual orders may have larger deviations.
-
----
+All five predictions were reproduced independently
+from the saved model.
 
 ## 14. Saved Model and Integrity
 
-Final model file:
+Model path:
 
 `models/eta_pipeline.joblib`
 
-The saved pipeline includes:
+Pipeline architecture:
 
-- Feature engineering
-- Numeric preprocessing
-- Categorical preprocessing
-- Linear Regression estimator
+1. FunctionTransformer.
+2. ColumnTransformer.
+3. Lasso.
 
-Model SHA-256:
+The first step uses build_features with a frequency
+dictionary derived from the complete training dataset.
 
-`7cc12c5d1ebef2b32b02fd61d2d6c6f294c3df62013c4991de7dc48ca32c1bae`
+| Verification | Result |
+|---|---|
+| Model size | 8,441 bytes |
+| Model size below 25 MB | Passed |
+| Training frequency dictionary | Passed |
+| Serialization and reload | Passed |
+| Prediction equivalence | Passed |
+| Independent metric reproduction | Passed |
+| Working-directory portability | Passed |
+| Leakage exclusion | Passed |
+| Full-rank design matrix | Passed |
 
-The hash can be used to verify that the saved model file has not changed.
+Model SHA256:
 
-The feature-building code and supporting restaurant metadata must remain available for the saved pipeline to work correctly.
+7200c01cdead0b3c30c2c87ff7793ecd03b2ec62d3531602df3b0de8c579174c
 
----
+Test dataset SHA256:
 
-## 15. Limitations
+1f948266327a5df7b49d728e8ac5362a1060faf2b267970306dc2e7e5cd77c32
 
-1. ETA prediction depends on the availability and accuracy of input features.
-2. Preparation time and rider load were assumed available at prediction time; this must be confirmed for real deployment.
-3. Orders with missing distance show much higher prediction error.
+Machine-readable evaluation:
+
+`reports/partB_eta_final_metrics.json`
+
+The saved pipeline requires the compatible Python environment,
+source modules and data/restaurants.csv at inference time.
+
+## 15. Linear Design Matrix Verification
+
+The actual fitted saved pipeline was used for transformation.
+
+No separate independently fitted preprocessing matrix was used.
+
+| Metric | Result |
+|---|---:|
+| Training observations | 9,568 |
+| Encoded features | 31 |
+| Columns including intercept | 32 |
+| Matrix rank | 32 |
+| Rank deficiency | 0 |
+
+The historical saved model had rank 32 with 33 columns
+including the intercept.
+
+The redundant is_rain feature was removed from the linear
+preprocessing inputs while retaining weather categories
+and distance_rain_interaction.
+
+The corrected matrix is full rank.
+
+### Final Lasso coefficient sparsity
+
+| Metric | Result |
+|---|---:|
+| Total coefficients | 31 |
+| Zero coefficients | 15 |
+| Non-zero coefficients | 16 |
+| Zero coefficient percentage | 48.3871% |
+
+Leading coefficients:
+
+| Feature | Coefficient |
+|---|---:|
+| weather_heavy_rain | 13.395832 |
+| distance_km | 11.148724 |
+| weather_rain | 5.517926 |
+| prep_time_min | 4.830422 |
+| rider_load | 2.544499 |
+| is_peak_hour | 2.443499 |
+
+Numerical coefficients refer to standardized inputs.
+
+Categorical coefficients represent differences from
+reference categories.
+
+Coefficient magnitude does not establish causality.
+
+All 31 transformed features are still computed by the
+pipeline, even when some coefficients are zero.
+
+## 16. Limitations
+
+1. The dataset is synthetic and may not represent real
+   operational delivery conditions.
+2. Preparation time and rider load availability must be
+   confirmed for real-time prediction.
+3. Missing-distance orders exhibit substantially higher error.
 4. Long-distance orders have greater prediction uncertainty.
-5. Some individual predictions have large residuals even when overall performance is strong.
-6. The dataset is synthetic or project-specific and may not fully represent real operational delivery data.
-7. Validation and test performance may change when applied to future orders or different operational conditions.
-8. The saved pipeline currently relies on the project environment and restaurant metadata file being available at the expected relative path.
+5. Some individual deliveries have large residuals.
+6. The held-out test dataset was previously evaluated.
+7. Restaurant metadata remains an external inference dependency.
+8. Random train/test splitting does not establish future
+   temporal generalization.
+9. Fresh-environment reproducibility remains a project-level
+   verification task.
+10. Coefficient sparsity does not remove the corresponding
+    feature computation from the saved pipeline.
 
----
+## 17. Business Recommendations
 
-## 16. Business Recommendations
+- Improve delivery-distance collection and validation.
+- Monitor missing-distance rates and associated errors.
+- Monitor performance by city and distance segment.
+- Validate preparation-time and rider-load availability.
+- Consider calibrated prediction intervals in future work.
+- Monitor changes in weather and operational conditions.
+- Evaluate temporal generalization using future delivery data.
+- Avoid treating predicted ETA as a guaranteed delivery time.
 
-- Improve collection and validation of delivery distance.
-- Monitor prediction error separately for long-distance orders.
-- Consider displaying an ETA range or confidence indicator for less reliable orders.
-- Reassess feature availability before production integration.
-- Monitor model performance by city and distance segment.
-- Retrain periodically as operational patterns change.
-- Avoid treating the predicted ETA as a guaranteed delivery time.
+## 18. Reproduction Commands
 
----
+Run from the repository root:
 
-## 17. Conclusion
+```bash
+python scripts/partB_eta_pipeline.py
+python scripts/partB_regularized.py
+python scripts/partB_tree_models.py
+python scripts/partB_xgboost.py
+python scripts/partB_hyperparameter_search.py
+python scripts/partB_eta_final_evaluation.py
+python scripts/partB_verify_linear_rank.py
+python scripts/partB_reconcile_eta_experiments.py
+```
 
-The ETA regression component successfully developed and evaluated multiple regression approaches, including Linear Regression, KNN, Ridge, Lasso, ElasticNet, Random Forest, and XGBoost.
+The independent verification script does not retrain
+or overwrite the model.
 
-Linear Regression was selected using validation performance and achieved a final held-out test RMSE of 4.9226 minutes, MAE of 3.5394 minutes, and R² of 0.8886.
+The final evaluation script retrains the model and updates
+its machine-readable metrics and corrected final record.
 
-The model achieved approximately 66.6% RMSE reduction compared with the mean-based baseline and exceeded the project's target improvement.
+Reconciliation preserves historical experiment records
+and regenerates the canonical experiment log.
 
-The evaluation also identified longer-distance and missing-distance orders as areas requiring further improvement.
+## 19. Audit Correction Register
 
-**Part B ETA modeling and final evaluation completed.**
-### Linear Design Matrix Rank Verification
-
-The preprocessed training design matrix was evaluated for full column rank after adding the intercept.
-
-- Training observations: 9,568
-- Design matrix columns including intercept: 33
-- Calculated matrix rank: 33
-- Verification result: Full rank
-
-An initial rank deficiency was detected because the engineered binary `is_rain` feature overlapped with the one-hot encoded `weather` categories. To eliminate this redundancy, `is_rain` was excluded from the linear design matrix while retaining the detailed weather categories.
-
-The final matrix achieved full column rank, satisfying the linear design matrix verification requirement.
-
-### Complete Data Leakage Register
-
-The original `data/orders.csv` dataset contains 16 columns. Each column was reviewed for leakage risk, prediction-time availability, and suitability for ETA regression.
-
-| Original Column | Treatment | Reason / Decision |
+| ID | Issue | Resolution |
 |---|---|---|
-| `order_id` | Excluded | Unique identifier; not a meaningful ETA predictor |
-| `customer_id` | Excluded | Avoid customer memorization and identifier-based overfitting |
-| `restaurant_id` | Transformed | Used for restaurant lookup and training-set frequency encoding; raw ID excluded from model features |
-| `order_ts` | Transformed | Extracted hour, peak-hour flag, and cyclic hour features; raw timestamp excluded |
-| `city` | Used | Location-related feature available at order time |
-| `items` | Used | Order quantity information |
-| `order_value_inr` | Used | Order value known at order placement |
-| `distance_km` | Used | Delivery distance available for ETA estimation |
-| `prep_time_min` | Used with assumption | Assumed estimated preparation time is available when ETA is calculated; if actual future preparation duration, it would cause leakage |
-| `rider_load` | Used with assumption | Assumed current rider workload is available at ETA prediction time |
-| `weather` | Used | Weather category available at prediction time |
-| `payment_mode` | Used | Payment selection available at order time |
-| `promo_used` | Used | Promotion status known at order placement |
-| `delivery_time_min` | Target | Actual delivery duration; never used as an input feature |
-| `cancelled` | Excluded | Future order outcome; unavailable for ETA prediction |
-| `refund_issued` | Excluded | Post-order outcome; unavailable at ETA prediction time |
+| B-ETA-001 | Relative metadata path | Source-relative path |
+| B-ETA-002 | Missing merge cardinality validation | Many-to-one validation |
+| B-ETA-003 | Validation-fold frequency leakage | Fold-safe transformer |
+| B-ETA-004 | Saved feature transformer integration | Independently verified |
+| B-ETA-005 | Rank-deficient saved design matrix | Redundant input excluded |
+| B-ETA-006 | Hardcoded dataset hash and logged validation RMSE | Dynamic calculation |
+| B-ETA-007 | Rank check inconsistent with saved model | Actual saved pipeline verified |
+| B-ETA-008 | Common validation used for early stopping | Separate inner stopping subset |
+| B-ETA-009 | Historical experiment overwrite risk | Separate artifacts and reconciliation |
 
-#### Leakage Prevention Summary
+## 20. Conclusion
 
-- Target variable: `delivery_time_min`
-- Future outcome columns excluded: `cancelled`, `refund_issued`
-- Identifier columns excluded: `order_id`, `customer_id`
-- `restaurant_id` and `order_ts` transformed into predictive features before raw columns are removed.
-- `prep_time_min` and `rider_load` retained under explicit prediction-time availability assumptions.
-- All preprocessing and frequency encoding are fitted or derived from training data only, without using held-out test outcomes.
+The corrected ETA component evaluates Linear Regression,
+KNN, Ridge, Lasso, ElasticNet, Decision Tree, Random Forest
+and XGBoost.
 
-The register covers all 16 original columns in `orders.csv`.
+Lasso was selected using corrected validation performance.
+
+Final test RMSE: 4.915343 minutes.
+
+Final test MAE: 3.527675 minutes.
+
+Final test R2: 0.888934.
+
+Baseline RMSE reduction: 66.6748%.
+
+The saved pipeline has a full-rank design matrix,
+15 zero coefficients and verified prediction reproducibility.
+
+Missing distance remains the most important observed
+data-quality limitation.
+
+The ETA implementation and independent artifact
+verification are complete.
