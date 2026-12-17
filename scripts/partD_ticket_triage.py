@@ -1,6 +1,7 @@
 
 import json
 import re
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -17,6 +18,7 @@ from sklearn.metrics import (
 # --------------------------------------------------
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
 
 DATA_PATH = PROJECT_ROOT / "data" / "tickets.csv"
 ZERO_SHOT_PATH = PROJECT_ROOT / "prompts" / "triage_zero_shot.txt"
@@ -98,23 +100,16 @@ print("Evaluation text overlap:", len(overlapping_examples))
 print("PASS: Few-shot examples are text-disjoint from evaluation data")
 
 # --------------------------------------------------
-# 4. LOAD LOCAL LANGUAGE MODEL
+# 4. IMPORT REUSABLE CLASSIFICATION MODULE
 # --------------------------------------------------
+
+from app.triage import classify_ticket as shared_classify_ticket
+from app.triage import load_model
 
 print("\nLOADING LOCAL MODEL")
 print("Model:", MODEL_NAME)
 
-tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
-
-model = AutoModelForCausalLM.from_pretrained(
-    MODEL_NAME,
-    torch_dtype=torch.float32,
-)
-
-model.eval()
-
-device = "cuda" if torch.cuda.is_available() else "cpu"
-model.to(device)
+tokenizer, model, device = load_model()
 
 print("Device:", device)
 print("Model loaded successfully")
@@ -127,83 +122,16 @@ invalid_output_count = 0
 
 
 def classify_ticket(text, prompt):
-    """
-    Classify a ticket using the supplied prompt.
-
-    Returns:
-        One valid category string, or None if output is invalid.
-    """
+    """Evaluate the shared classifier and count invalid outputs."""
 
     global invalid_output_count
 
-    full_prompt = prompt.replace("{ticket_text}", str(text))
+    category = shared_classify_ticket(text, prompt)
 
-    messages = [
-        {
-            "role": "user",
-            "content": full_prompt,
-        }
-    ]
-
-    inputs = tokenizer.apply_chat_template(
-        messages,
-        tokenize=True,
-        add_generation_prompt=True,
-        return_dict=True,
-        return_tensors="pt",
-    )
-
-    inputs = {
-        key: value.to(device)
-        for key, value in inputs.items()
-    }
-
-    with torch.no_grad():
-        output_ids = model.generate(
-            **inputs,
-            max_new_tokens=60,
-            do_sample=False,
-            pad_token_id=tokenizer.eos_token_id,
-        )
-
-    # Decode only the newly generated answer
-    generated_ids = output_ids[0][inputs["input_ids"].shape[1]:]
-
-    answer = tokenizer.decode(
-        generated_ids,
-        skip_special_tokens=True,
-    ).strip()
-
-    # Extract a JSON object from the model response
-    match = re.search(r"\{.*?\}", answer, flags=re.DOTALL)
-
-    if match is None:
+    if category is None:
         invalid_output_count += 1
-        return None
-
-    try:
-        parsed = json.loads(match.group(0))
-    except json.JSONDecodeError:
-        invalid_output_count += 1
-        return None
-
-    # Validate exact JSON structure
-    if not isinstance(parsed, dict):
-        invalid_output_count += 1
-        return None
-
-    if set(parsed.keys()) != {"category"}:
-        invalid_output_count += 1
-        return None
-
-    category = parsed["category"]
-
-    if category not in LABELS:
-        invalid_output_count += 1
-        return None
 
     return category
-
 
 
 # --------------------------------------------------
@@ -387,7 +315,9 @@ report_lines = [
     f"| Invalid outputs | {zero['invalid_outputs']} | {few['invalid_outputs']} |",
     f"| Invalid output rate | {zero['invalid_rate']:.2%} | {few['invalid_rate']:.2%} |",
     "",
-    f"Few-shot accuracy improvement: {(few['accuracy'] - zero['accuracy']) * 100:.2f} percentage points.",
+    f"Few-shot valid-output accuracy improvement: {(few['accuracy'] - zero['accuracy']) * 100:.2f} percentage points.",
+    "",
+    f"Few-shot overall accuracy improvement: {(few['overall_accuracy'] - zero['overall_accuracy']) * 100:.2f} percentage points.",
     "",
     "### Per-class Metrics",
     "",
@@ -521,14 +451,14 @@ for prompt_name, summary in evaluation_summary.items():
 
 # Comparison and conclusion
 improvement = (
-    few["accuracy"] - zero["accuracy"]
+    few["overall_accuracy"] - zero["overall_accuracy"]
 ) * 100
 
 report_lines.extend([
     "### Comparison and Conclusion",
     "",
-    f"Zero-shot accuracy was {zero['accuracy']:.2%}, while few-shot accuracy was {few['accuracy']:.2%}.",
-    f"Few-shot prompting improved accuracy by {improvement:.2f} percentage points.",
+    f"Zero-shot overall accuracy was {zero['overall_accuracy']:.2%}, while few-shot overall accuracy was {few['overall_accuracy']:.2%}.",
+    f"Few-shot prompting improved overall accuracy by {improvement:.2f} percentage points.",
     "",
     f"Zero-shot produced {zero['invalid_outputs']} invalid outputs, compared with {few['invalid_outputs']} for few-shot.",
     "",
@@ -555,9 +485,32 @@ report_lines.extend([
     "",
 ])
 
+# Preserve subsequent Part D task sections
+new_report = "\n".join(report_lines).rstrip()
+
+if REPORT_PATH.exists():
+
+    existing_report = REPORT_PATH.read_text(
+        encoding="utf-8"
+    )
+
+    later_sections = re.search(
+        r"(?m)^## Task (?:D)?[2-6]\b",
+        existing_report
+    )
+
+    if later_sections:
+        preserved_report = existing_report[
+            later_sections.start():
+        ]
+
+        new_report += "\n\n" + preserved_report.rstrip()
+
+        print("Preserved existing subsequent Part D sections")
+
 REPORT_PATH.write_text(
-    "\n".join(report_lines),
-    encoding="utf-8",
+    new_report + "\n",
+    encoding="utf-8"
 )
 
 print("\nFULL REPORT GENERATED")

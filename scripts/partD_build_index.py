@@ -269,7 +269,52 @@ for rank, (doc, metadata, distance) in enumerate(
     print("Cosine distance:", round(distance, 4))
     print("Text:", doc)
 
+# --------------------------------------------------
+# METADATA-FILTERED RETRIEVAL TEST
+# --------------------------------------------------
 
+print("\nTESTING METADATA-FILTERED RETRIEVAL")
+
+filter_category = "RF"
+
+filtered_results = collection.query(
+    query_embeddings=[query_embedding.tolist()],
+    n_results=3,
+    where={"category": filter_category}
+)
+
+filtered_metadata = filtered_results["metadatas"][0]
+
+assert len(filtered_metadata) == 3
+
+assert all(
+    metadata["category"] == filter_category
+    for metadata in filtered_metadata
+)
+
+filtered_policy_ids = [
+    metadata["doc_id"]
+    for metadata in filtered_metadata
+]
+
+print("Filter category:", filter_category)
+print("Collection count:", collection.count())
+print("Retrieved policies:", filtered_policy_ids)
+
+for rank, (metadata, distance) in enumerate(
+    zip(
+        filtered_metadata,
+        filtered_results["distances"][0]
+    ),
+    start=1
+):
+    print(
+        f"Rank {rank}: {metadata['doc_id']} | "
+        f"Category: {metadata['category']} | "
+        f"Cosine distance: {distance:.4f}"
+    )
+
+print("METADATA-FILTERED RETRIEVAL: PASSED")
 # --------------------------------------------------
 # 11. SAVE VALIDATION SUMMARY
 # --------------------------------------------------
@@ -284,7 +329,12 @@ summary = {
     "max_norm_deviation": float(np.max(np.abs(norms - 1.0))),
     "chroma_collection": COLLECTION_NAME,
     "chroma_distance_metric": "cosine",
-    "persistent_path": str(CHROMA_PATH),
+    "persistent_path": CHROMA_PATH.relative_to(
+        PROJECT_ROOT
+    ).as_posix(),
+    "metadata_filter_category": filter_category,
+    "metadata_filtered_policy_ids": filtered_policy_ids,
+    "metadata_filter_validation": "PASSED",
     "index_validation": "PASSED"
 }
 
@@ -363,6 +413,15 @@ All 18 policy documents fit into a single chunk each because their indexed text 
 - Retrieved Rank 1: `{results['metadatas'][0][0]['doc_id']}`
 - Rank 1 cosine distance: {results['distances'][0][0]:.4f}
 - Correct policy retrieved at Rank 1: {"YES" if results['metadatas'][0][0]['doc_id'] == "ZPOL-RF-02" else "NO"}
+### Metadata-Filtered Retrieval
+
+- Query: `{test_question}`
+- Metadata filter: category = `{filter_category}`
+- Collection count: {collection.count()}
+- Retrieved policies: {", ".join(filtered_policy_ids)}
+- Returned policy count: {len(filtered_metadata)}
+- All returned policies match the requested category: YES
+- Metadata-filtered retrieval validation: PASSED
 
 ### Conclusion
 

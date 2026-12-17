@@ -8,6 +8,13 @@
     "max_norm_deviation": 1.1920928955078125e-07,
     "chroma_collection": "zomato_help_center",
     "chroma_distance_metric": "cosine",
-    "persistent_path": "C:\\Users\\maram\\OneDrive\\Desktop\\ML_Projects\\zomato-order-intelligence\\chroma_store",
+    "persistent_path": "chroma_store",
+    "metadata_filter_category": "RF",
+    "metadata_filtered_policy_ids": [
+        "ZPOL-RF-02",
+        "ZPOL-RF-01",
+        "ZPOL-RF-03"
+    ],
+    "metadata_filter_validation": "PASSED",
     "index_validation": "PASSED"
 }

@@ -1,0 +1,35 @@
+
+[
+    {
+        "question": "Can I order food through Zomato while visiting Tokyo?",
+        "category": "near_domain"
+    },
+    {
+        "question": "Can I reserve the same delivery partner for every order?",
+        "category": "near_domain"
+    },
+    {
+        "question": "Can I schedule recurring breakfast deliveries for an entire month?",
+        "category": "near_domain"
+    },
+    {
+        "question": "Can I track the temperature of my food during delivery?",
+        "category": "near_domain"
+    },
+    {
+        "question": "How many moons does Mars have?",
+        "category": "far_domain"
+    },
+    {
+        "question": "How does photosynthesis work?",
+        "category": "far_domain"
+    },
+    {
+        "question": "Who invented the telephone?",
+        "category": "far_domain"
+    },
+    {
+        "question": "How do I calculate the area of a circle?",
+        "category": "far_domain"
+    }
+]
