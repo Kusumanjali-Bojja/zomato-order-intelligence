@@ -1,372 +1,358 @@
+﻿"""Fold-safe cancellation model comparison using stratified CV."""
 
 from pathlib import Path
+import sys
+import json
 
 import numpy as np
 import pandas as pd
 
-from sklearn.compose import ColumnTransformer
-from sklearn.preprocessing import StandardScaler, OneHotEncoder
-from sklearn.pipeline import Pipeline as SklearnPipeline
+from sklearn.base import clone
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.model_selection import StratifiedKFold, cross_validate
-from sklearn.metrics import make_scorer, precision_score, recall_score, f1_score
+from sklearn.model_selection import StratifiedKFold
+from sklearn.metrics import (
+    precision_score,
+    recall_score,
+    f1_score,
+    average_precision_score,
+    roc_auc_score,
+)
 
 from imblearn.pipeline import Pipeline as ImbPipeline
 from imblearn.over_sampling import SMOTE
-
 from xgboost import XGBClassifier
 
-
-# --------------------------------------------------
-# 1. PATHS AND DATA
-# --------------------------------------------------
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
-DATA_PATH = ROOT / "data" / "train_imputed.csv"
+from src.cancel_features import TARGET, FEATURES
+from src.cancel_preprocessing import make_cancel_pipeline
+
 REPORT_PATH = ROOT / "reports" / "partB_imbalance_cv.md"
 
-df = pd.read_csv(DATA_PATH)
+METRICS_PATH = ROOT / "reports" / "partB_cancel_cv_metrics.json"
 
-TARGET = "cancelled"
-
-numeric_features = [
-    "order_value_inr",
-    "distance_km",
-    "prep_time_min",
-    "rider_load",
-    "promo_used",
-]
-
-categorical_features = [
-    "city",
-    "items",
-    "weather",
-    "payment_mode",
-]
-
-FEATURES = numeric_features + categorical_features
-
-X = df[FEATURES].copy()
-y = df[TARGET].copy()
-
-print("=" * 60)
-print("CANCELLATION RISK - STRATIFIED 5-FOLD CV")
-print("=" * 60)
-
-print("Training rows:", len(df))
-print("Features:", FEATURES)
-print("\nClass distribution:")
-print(y.value_counts())
-print("\nCancellation rate:", round(y.mean(), 4))
+SEED = 42
 
 
-# --------------------------------------------------
-# 2. PREPROCESSING
-# --------------------------------------------------
+def make_models(y_fold):
 
-preprocessor = ColumnTransformer(
-    transformers=[
-        (
-            "numeric",
-            StandardScaler(),
-            numeric_features,
-        ),
-        (
-            "categorical",
-            OneHotEncoder(handle_unknown="ignore"),
-            categorical_features,
-        ),
-    ]
-)
+    negatives = int((y_fold == 0).sum())
+    positives = int((y_fold == 1).sum())
 
+    ratio = negatives / positives
 
-# --------------------------------------------------
-# 3. SAME STRATIFIED FOLDS FOR EVERY MODEL
-# --------------------------------------------------
-
-cv = StratifiedKFold(
-    n_splits=5,
-    shuffle=True,
-    random_state=42,
-)
-
-folds = list(cv.split(X, y))
-
-print("\nFold validation positive counts:")
-for fold_number, (_, validation_indices) in enumerate(folds, start=1):
-    positives = int(y.iloc[validation_indices].sum())
-    print(f"Fold {fold_number}: {positives}")
-
-
-# --------------------------------------------------
-# 4. CLASS IMBALANCE RATIO
-# --------------------------------------------------
-
-negative_count = int((y == 0).sum())
-positive_count = int((y == 1).sum())
-
-scale_pos_weight = negative_count / positive_count
-
-print("\nNegative / Positive ratio:", round(scale_pos_weight, 4))
-
-
-# --------------------------------------------------
-# 5. DEFINE FIVE MODELS
-# --------------------------------------------------
-
-models = {}
-
-# A. Default Logistic Regression
-models["Logistic Regression - Default"] = SklearnPipeline(
-    steps=[
-        ("preprocessor", preprocessor),
-        ("classifier", LogisticRegression(max_iter=2000)),
-    ]
-)
-
-# B. Logistic Regression with balanced class weights
-models["Logistic Regression - Balanced"] = SklearnPipeline(
-    steps=[
-        ("preprocessor", preprocessor),
-        (
-            "classifier",
-            LogisticRegression(
-                class_weight="balanced",
-                max_iter=2000,
-            ),
-        ),
-    ]
-)
-
-# C. Logistic Regression with SMOTE
-# SMOTE executes only during training-fold fit.
-models["Logistic Regression - SMOTE"] = ImbPipeline(
-    steps=[
-        ("preprocessor", preprocessor),
-        ("smote", SMOTE(random_state=42)),
-        ("classifier", LogisticRegression(max_iter=2000)),
-    ]
-)
-
-# D. Random Forest with balanced class weights
-models["Random Forest - Balanced"] = SklearnPipeline(
-    steps=[
-        ("preprocessor", preprocessor),
-        (
-            "classifier",
-            RandomForestClassifier(
-                n_estimators=200,
-                class_weight="balanced",
-                random_state=42,
-                n_jobs=1,
-            ),
-        ),
-    ]
-)
-
-# E. XGBoost with positive-class weighting
-models["XGBoost - Weighted"] = SklearnPipeline(
-    steps=[
-        ("preprocessor", preprocessor),
-        (
-            "classifier",
-            XGBClassifier(
-                scale_pos_weight=scale_pos_weight,
-                eval_metric="logloss",
-                random_state=42,
-                n_jobs=1,
-            ),
-        ),
-    ]
-)
-
-
-# --------------------------------------------------
-# 6. CROSS-VALIDATION SCORING
-# --------------------------------------------------
-
-scoring = {
-    "precision": make_scorer(
-        precision_score,
-        zero_division=0,
-    ),
-    "recall": make_scorer(
-        recall_score,
-        zero_division=0,
-    ),
-    "f1": make_scorer(
-        f1_score,
-        zero_division=0,
-    ),
-    "pr_auc": "average_precision",
-    "roc_auc": "roc_auc",
-}
-
-results = []
-
-for model_name, model in models.items():
-
-    print("\n" + "-" * 60)
-    print("Evaluating:", model_name)
-    print("-" * 60)
-
-    scores = cross_validate(
-        model,
-        X,
-        y,
-        cv=folds,
-        scoring=scoring,
-        n_jobs=1,
-        return_train_score=False,
-        error_score="raise",
+    default = make_cancel_pipeline(
+        LogisticRegression(max_iter=2000),
+        linear=True,
     )
 
-    result = {
-        "Model": model_name,
-        "Mean Precision": scores["test_precision"].mean(),
-        "Mean Recall": scores["test_recall"].mean(),
-        "Mean F1": scores["test_f1"].mean(),
-        "Mean PR-AUC": scores["test_pr_auc"].mean(),
-        "Mean ROC-AUC": scores["test_roc_auc"].mean(),
-        "PR-AUC SD": scores["test_pr_auc"].std(ddof=1),
+    balanced = make_cancel_pipeline(
+        LogisticRegression(
+            max_iter=2000,
+            class_weight="balanced",
+        ),
+        linear=True,
+    )
+
+    smote_base = make_cancel_pipeline(
+        LogisticRegression(max_iter=2000),
+        linear=True,
+    )
+
+    smote_model = ImbPipeline([
+        (
+            "build_features",
+            smote_base.named_steps["build_features"],
+        ),
+        (
+            "preprocessor",
+            smote_base.named_steps["preprocessor"],
+        ),
+        ("smote", SMOTE(random_state=SEED)),
+        ("model", LogisticRegression(max_iter=2000)),
+    ])
+
+    forest = make_cancel_pipeline(
+        RandomForestClassifier(
+            n_estimators=200,
+            class_weight="balanced",
+            random_state=SEED,
+            n_jobs=1,
+        ),
+        linear=False,
+    )
+
+    xgboost = make_cancel_pipeline(
+        XGBClassifier(
+            scale_pos_weight=ratio,
+            eval_metric="logloss",
+            random_state=SEED,
+            n_jobs=1,
+        ),
+        linear=False,
+    )
+
+    return {
+        "Logistic Regression - Default": default,
+        "Logistic Regression - Balanced": balanced,
+        "Logistic Regression - SMOTE": smote_model,
+        "Random Forest - Balanced": forest,
+        "XGBoost - Weighted": xgboost,
     }
 
-    results.append(result)
 
-    print("Fold Precision:", np.round(scores["test_precision"], 4))
-    print("Fold Recall:", np.round(scores["test_recall"], 4))
-    print("Fold F1:", np.round(scores["test_f1"], 4))
-    print("Fold PR-AUC:", np.round(scores["test_pr_auc"], 4))
-    print("Fold ROC-AUC:", np.round(scores["test_roc_auc"], 4))
+def main():
 
+    train = pd.read_csv(ROOT / "data" / "train.csv")
 
-# --------------------------------------------------
-# 7. RESULTS TABLE
-# --------------------------------------------------
+    X = train.drop(columns=[TARGET])
+    y = train[TARGET].astype(int)
 
-results_df = pd.DataFrame(results)
+    assert len(X) == 9568
+    assert int(y.sum()) == 626
+    assert len(FEATURES) == 9
 
-results_df = results_df.sort_values(
-    by="Mean PR-AUC",
-    ascending=False,
-).reset_index(drop=True)
-
-print("\n" + "=" * 80)
-print("FINAL MODEL COMPARISON")
-print("=" * 80)
-
-print(results_df.round(4).to_string(index=False))
-
-
-# --------------------------------------------------
-# 8. SELECT BEST MODEL BY MEAN PR-AUC
-# --------------------------------------------------
-
-best_model = results_df.iloc[0]
-
-print("\nBest model by mean CV PR-AUC:")
-print(best_model["Model"])
-
-print("Mean PR-AUC:", round(best_model["Mean PR-AUC"], 4))
-print("PR-AUC SD:", round(best_model["PR-AUC SD"], 4))
-
-near_tie = False
-
-if len(results_df) > 1:
-    second_model = results_df.iloc[1]
-
-    difference = (
-        best_model["Mean PR-AUC"]
-        - second_model["Mean PR-AUC"]
+    cv = StratifiedKFold(
+        n_splits=5,
+        shuffle=True,
+        random_state=SEED,
     )
 
-    reference_sd = max(
-        best_model["PR-AUC SD"],
-        second_model["PR-AUC SD"],
+    folds = list(cv.split(X, y))
+
+    fold_results = []
+
+    validation_counts = np.zeros(
+        len(X), dtype=int
     )
+
+    print("=" * 65)
+    print("FOLD-SAFE CANCELLATION MODEL COMPARISON")
+    print("=" * 65)
+
+    print("Training rows:", len(X))
+    print("Approved features:", FEATURES)
+    print("Test dataset accessed: NO")
+
+    for fold, (fit_idx, val_idx) in enumerate(
+        folds, start=1
+    ):
+
+        assert not set(fit_idx).intersection(val_idx)
+
+        validation_counts[val_idx] += 1
+
+        X_fit = X.iloc[fit_idx]
+        y_fit = y.iloc[fit_idx]
+
+        X_val = X.iloc[val_idx]
+        y_val = y.iloc[val_idx]
+
+        ratio = (
+            int((y_fit == 0).sum())
+            / int((y_fit == 1).sum())
+        )
+
+        print("\n" + "=" * 65)
+        print("FOLD", fold)
+        print("Fit rows:", len(fit_idx))
+        print("Validation rows:", len(val_idx))
+        print("Validation positives:", int(y_val.sum()))
+        print("Fold class weight:", round(ratio, 6))
+
+        models = make_models(y_fit)
+
+        for name, model in models.items():
+
+            model.fit(X_fit, y_fit)
+
+            probabilities = model.predict_proba(
+                X_val
+            )[:, 1]
+
+            predictions = model.predict(X_val)
+
+            assert len(probabilities) == len(val_idx)
+            assert np.isfinite(probabilities).all()
+
+            assert (
+                (probabilities >= 0)
+                & (probabilities <= 1)
+            ).all()
+
+            row = {
+                "Fold": fold,
+                "Model": name,
+                "Precision": precision_score(
+                    y_val, predictions,
+                    zero_division=0,
+                ),
+                "Recall": recall_score(
+                    y_val, predictions,
+                    zero_division=0,
+                ),
+                "F1": f1_score(
+                    y_val, predictions,
+                    zero_division=0,
+                ),
+                "PR-AUC": average_precision_score(
+                    y_val, probabilities,
+                ),
+                "ROC-AUC": roc_auc_score(
+                    y_val, probabilities,
+                ),
+            }
+
+            fold_results.append(row)
+
+            print(
+                name,
+                "| PR-AUC:",
+                round(row["PR-AUC"], 6),
+                "| Recall:",
+                round(row["Recall"], 6),
+            )
+
+    assert (validation_counts == 1).all()
+    assert len(fold_results) == 25
+
+    results = pd.DataFrame(fold_results)
+
+    summary = results.groupby("Model").agg(
+        **{
+            "Mean Precision": ("Precision", "mean"),
+            "Mean Recall": ("Recall", "mean"),
+            "Mean F1": ("F1", "mean"),
+            "Mean PR-AUC": ("PR-AUC", "mean"),
+            "Mean ROC-AUC": ("ROC-AUC", "mean"),
+            "PR-AUC SD": ("PR-AUC", "std"),
+        }
+    ).reset_index()
+
+    summary = summary.sort_values(
+        "Mean PR-AUC",
+        ascending=False,
+    ).reset_index(drop=True)
+
+    best = summary.iloc[0]
+    second = summary.iloc[1]
+
+    difference = float(
+        best["Mean PR-AUC"]
+        - second["Mean PR-AUC"]
+    )
+
+    reference_sd = float(max(
+        best["PR-AUC SD"],
+        second["PR-AUC SD"],
+    ))
 
     near_tie = difference < reference_sd
 
-    print("\nRunner-up:", second_model["Model"])
-    print("PR-AUC difference:", round(difference, 4))
-    print("Reference fold SD:", round(reference_sd, 4))
+    print("\n" + "=" * 80)
+    print("CORRECTED FIVE-FOLD CV RESULTS")
+    print("=" * 80)
+
+    print(summary.round(6).to_string(index=False))
+
+    print("\nSelected model:", best["Model"])
+    print("Mean CV PR-AUC:", best["Mean PR-AUC"])
+    print("Runner-up:", second["Model"])
+    print("PR-AUC difference:", difference)
+    print("Reference SD:", reference_sd)
     print("Near tie:", near_tie)
 
+    report = [
+        "# Part B - Cancellation Risk Imbalance CV",
+        "",
+        "## Dataset and validation methodology",
+        "",
+        "- Source: data/train.csv",
+        "- Training rows: 9568",
+        "- Positive cases: 626",
+        "- Negative cases: 8942",
+        "- Approved features: 9",
+        "- Stratified five-fold CV, shuffle=True, seed=42.",
+        "- Identical folds for all five approaches.",
+        "- Imputation and encoding fitted inside each fold.",
+        "- Numeric scaling applied to linear models only.",
+        "- Linear models use drop-first one-hot encoding.",
+        "- Tree models use full one-hot encoding.",
+        "- SMOTE applied only during training-fold fitting.",
+        "- XGBoost weight calculated from each fitting fold.",
+        "- Test dataset not accessed.",
+        "- SMOTE on encoded features is retained for the required comparison; interpolated categorical indicators may be fractional.",
+        "- PR-AUC refers to average precision.",
+        "",
+        "## Model comparison",
+        "",
+        summary.to_markdown(
+            index=False, floatfmt=".6f"
+        ),
+        "",
+        "## Individual fold results",
+        "",
+        results.to_markdown(
+            index=False, floatfmt=".6f"
+        ),
+        "",
+        "## Model selection",
+        "",
+        f"- Selected model: {best['Model']}",
+        f"- Mean CV PR-AUC: {best['Mean PR-AUC']:.6f}",
+        f"- Standard deviation: {best['PR-AUC SD']:.6f}",
+        f"- Runner-up: {second['Model']}",
+        f"- PR-AUC difference: {difference:.6f}",
+        f"- Reference standard deviation: {reference_sd:.6f}",
+        f"- Descriptive near tie: {near_tie}",
+        "- Near-tie rule is descriptive, not a significance test.",
+        "- Selection criterion: highest mean CV PR-AUC.",
+        "- Business-cost threshold tuning follows model selection.",
+        "",
+        "## Verification",
+        "",
+        "- All 25 model-fold evaluations completed.",
+        "- Each training order appeared in validation exactly once.",
+        "- No overlap between fitting and validation indices.",
+        "- All predicted probabilities finite and within [0, 1].",
+        "",
+    ]
 
-# --------------------------------------------------
-# 9. SAVE MARKDOWN REPORT
-# --------------------------------------------------
-
-report = []
-
-report.append("# Part B - Cancellation Risk Imbalance CV\n")
-report.append("## Dataset\n")
-report.append(f"- Dataset: `data/train_imputed.csv`")
-report.append(f"- Training rows: {len(df)}")
-report.append(f"- Features: {len(FEATURES)}")
-report.append("- Validation: Stratified 5-fold CV")
-report.append("- Shuffle: True")
-report.append("- Random state: 42")
-report.append("- Same folds used for all five approaches")
-report.append("- Test set was not used during model comparison")
-report.append("- SMOTE was applied only inside training folds")
-report.append("\n## Class Distribution\n")
-report.append(f"- Negative class (0): {negative_count}")
-report.append(f"- Positive class (1): {positive_count}")
-report.append(f"- Negative/positive ratio: {scale_pos_weight:.4f}")
-report.append("\n## Model Comparison\n")
-
-report.append(
-    results_df.to_markdown(
-        index=False,
-        floatfmt=".4f",
+    REPORT_PATH.write_text(
+        "\n".join(report),
+        encoding="utf-8",
     )
-)
 
-report.append("\n## Best Model\n")
-report.append(f"- Selected model: **{best_model['Model']}**")
-report.append(
-    f"- Mean CV PR-AUC: {best_model['Mean PR-AUC']:.4f}"
-)
-report.append(
-    f"- PR-AUC standard deviation: {best_model['PR-AUC SD']:.4f}"
-)
-report.append("- Selection criterion: highest mean CV PR-AUC")
+    payload = {
+        "selection_criterion": "mean_cv_average_precision",
+        "selected_model": str(best["Model"]),
+        "selected_mean_pr_auc": float(
+            best["Mean PR-AUC"]
+        ),
+        "near_tie": bool(near_tie),
+        "cv_splits": 5,
+        "random_state": SEED,
+        "test_accessed": False,
+        "summary": summary.to_dict(orient="records"),
+        "fold_results": fold_results,
+    }
 
-if near_tie:
-    report.append(
-        "\n## Near-Tie Assessment\n"
-        "The top two mean CV PR-AUC values differ by less than "
-        "the larger of their fold PR-AUC standard deviations. "
-        "The result is considered a near tie. The model with the "
-        "highest mean CV PR-AUC is still selected."
-    )
-else:
-    report.append(
-        "\n## Near-Tie Assessment\n"
-        "The top two mean CV PR-AUC values do not differ by less "
-        "than the reference fold standard deviation."
+    METRICS_PATH.write_text(
+        json.dumps(payload, indent=2),
+        encoding="utf-8",
     )
 
-report.append(
-    "\n## Leakage and Resampling Controls\n"
-    "- The held-out test set was not used in this comparison.\n"
-    "- The same stratified folds were used for every approach.\n"
-    "- Preprocessing was fitted separately within each training fold.\n"
-    "- SMOTE was performed only inside the imbalanced-learn pipeline "
-    "during training-fold fitting.\n"
-    "- Validation folds were never oversampled.\n"
-    "- PR-AUC refers to average precision."
-)
+    print("\nReport saved:", REPORT_PATH)
+    print("Metrics saved:", METRICS_PATH)
+    print("Model-fold evaluations:", len(fold_results))
+    print("Validation coverage: PASSED")
+    print("ALL IMBALANCE CV CHECKS: PASSED")
+    print("Test dataset accessed: NO")
+    print("Final model overwritten: NO")
+    print("Final threshold overwritten: NO")
 
-REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-REPORT_PATH.write_text(
-    "\n".join(report),
-    encoding="utf-8",
-)
-
-print("\nReport saved to:")
-print(REPORT_PATH)
+if __name__ == "__main__":
+    main()

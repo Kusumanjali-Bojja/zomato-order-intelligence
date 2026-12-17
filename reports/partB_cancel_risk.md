@@ -1,28 +1,62 @@
-# Part B — Cancellation Risk Classification
+# Part B - Cancellation Risk Classification
 
-This report consolidates the cancellation-risk classification experiments, evaluation results, business-cost analysis and model explanations.
+
+
+## Stage 2 - Cancellation-risk classifier
+
+
+
+This report consolidates the corrected classical cancellation-risk experiments for Tasks 9 to 16.
+
+
+
+## Executive Summary
+
+
+
+- Positive class: cancelled = 1.
+
+- Training orders: 9,568.
+
+- Test orders: 2,392.
+
+- Selected classifier: Default Logistic Regression.
+
+- Selection criterion: training CV average precision.
+
+- Selected business threshold: 0.10.
+
+- Threshold selected using training out-of-fold predictions.
+
+- Test results are audit re-evaluations, not tuning inputs.
+
+- SHAP explains a separate XGBoost classifier.
+
+- Stage 3 neural challenger comparison is reported separately.
+
+
 
 ## Contents
 
-1. Class Imbalance and Baseline
+1. Task 9 - Class Imbalance and Baseline
 
-2. Data Leakage Prevention
+2. Task 10 - Leakage Audit and Evidence
 
-3. Logistic Regression
+3. Task 11 - Logistic Regression
 
-4. Decision Tree and Pruning
+4. Task 12 - Imbalance Handling and Cross-Validation
 
-5. Imbalance Handling and Cross-Validation
+5. Task 13 - Decision Tree and Pruning
 
-6. Cancellation Model Comparison
+6. Task 14 - Cost-Sensitive Threshold Tuning
 
-7. Cost-Sensitive Threshold Tuning
+7. Task 15 - SHAP Explainability
 
-8. SHAP Explainability
+8. Task 16 - Final Pipeline and Artifact Verification
 
 ---
 
-## 1. Class Imbalance and Baseline
+## Task 9 - Class Imbalance and Baseline
 
 Source report: `partB_cancel_risk_audit.md`
 
@@ -82,175 +116,257 @@ The test dataset has not been used for model selection.
 
 ---
 
-## 2. Data Leakage Prevention
+## Task 10 - Leakage Audit and Evidence
 
 Source report: `partB_cancel_leakage_audit.md`
 
-### Part B — Cancellation-Risk Leakage Audit
+### Part B - Cancellation Leakage Audit
 
-#### Dataset
-- Source: `data/train_imputed.csv`
-- Rows: 9568
-- Columns: 17
-- Target: `cancelled`
+#### Task 10: Controlled leakage demonstration
 
-#### Excluded Features
+- Training rows: 9568
+- Test rows: 2392
+- Both experiments use Logistic Regression.
+- Both use the same Part A train/test split.
+- Imputation, scaling and encoding fitted on training only.
+- Clean model uses nine approved features.
+- Leaky model adds refund_issued and delivery_time_min.
+- Test ROC-AUC is a reporting figure only.
 
-| Feature | Reason |
-|---|---|
-| cancelled | Prediction target |
-| refund_issued | Potential post-cancellation outcome |
-| delivery_time_min | Final delivery outcome |
-| is_value_outlier | Audit-derived feature excluded initially |
-| order_id | Unique identifier |
-| customer_id | Identifier; potential memorization |
-| restaurant_id | Identifier; potential memorization |
-| order_ts | Raw timestamp; temporal features can be engineered |
+#### Experimental results
 
-#### Candidate Prediction Features
+| Model | Test ROC-AUC |
+|---|---:|
+| Clean Logistic Regression | 0.808783 |
+| Deliberately leaky Logistic Regression | 0.998102 |
 
-- city
-- items
+ROC-AUC difference: 0.189319.
+
+#### Interpretation
+
+Refund status and realized delivery time are downstream
+outcomes unavailable when the order is initially placed.
+Using them creates target leakage and invalidates the
+model as an order-time cancellation predictor.
+
+The deliberately leaky model is for demonstration only.
+It is not eligible for model selection or deployment.
+
+#### Leakage register
+
+| Excluded feature   | Reason                                                |
+|:-------------------|:------------------------------------------------------|
+| cancelled          | Prediction target; unavailable at inference.          |
+| refund_issued      | Post-order outcome; unavailable at order time.        |
+| delivery_time_min  | Realized delivery outcome; unavailable at order time. |
+| order_id           | Identifier, not a meaningful predictive input.        |
+| customer_id        | Raw identifier excluded from this feature design.     |
+| restaurant_id      | Raw identifier excluded from classifier inputs.       |
+| order_ts           | Raw timestamp excluded from classifier inputs.        |
+| is_value_outlier   | Derived audit flag excluded from this classifier.     |
+
+#### Approved classifier features
+
 - order_value_inr
 - distance_km
 - prep_time_min
 - rider_load
+- promo_used
+- city
+- items
 - weather
 - payment_mode
-- promo_used
 
-Total candidate features: 9
+#### Prediction-time availability assumptions
 
-#### Leakage Verification
-- Target excluded from X: PASS
-- Refund excluded from X: PASS
-- Delivery time excluded from X: PASS
+- prep_time_min must represent an estimate available at prediction time, not realized preparation duration.
+- rider_load must represent a current or estimated workload available at prediction time.
+- If either field is only available after the prediction event, the feature must be removed and the model revalidated.
+- The current synthetic dataset does not independently establish these production availability assumptions.
 
-#### Conclusion
+#### Verification
 
-The initial feature set excludes the target and suspected
-post-outcome information. These features will be used as
-candidates for cancellation-risk modeling.
-
-The test dataset was not used for feature selection or audit.
-
-#### Leakage Demonstration: Clean vs Leaky Model
-
-A controlled experiment was conducted using the same stratified
-train-test split (test_size=0.20, random_state=42).
-
-| Model | Features | Test ROC-AUC |
-|---|---|---:|
-| Clean model | 9 candidate features | 0.7539 |
-| Leaky model | 9 candidate features + refund_issued | 0.9958 |
-
-- ROC-AUC inflation from leakage: +0.2419
-- AUC assertions: PASS
-
-##### Interpretation
-
-Including refund_issued, a post-outcome feature, artificially
-increased test ROC-AUC from 0.7539 to 0.9958.
-
-This demonstrates how post-outcome information can create
-misleadingly strong model performance.
-
-The leaky model is used for audit demonstration only and must
-not be used for production prediction.
+- Training and test order IDs do not overlap.
+- Both leakage features excluded from the clean classifier.
+- No production model or threshold artifact modified.
+- Test figures are audit re-evaluations.
 
 ---
 
-## 3. Logistic Regression
+## Task 11 - Logistic Regression
 
 Source report: `partB_logistic_regression.md`
 
-### Part B — Logistic Regression Cancellation Classification
+### Part B - Logistic Regression Cancellation Classification
 
-#### Dataset
+#### Dataset and methodology
+
 - Training rows: 9568
-- Testing rows: 2392
-- Features: 9
+- Test rows: 2392
 - Target: cancelled
-- Threshold: 0.5
+- Approved features: 9
+- Classification threshold: 0.50
+- Source: cleaned train.csv and test.csv
+- Median/mode imputation fitted on training only.
+- Numeric features standardized.
+- One-hot encoding uses drop-first.
+- Full design matrix rank verified.
+- Test data used for evaluation only.
+- Preparation time and rider load are assumed available at prediction time.
+
+#### Model comparison
+
+| Model                        |   TN |   FP |   FN |   TP |   Accuracy |   Precision |   Recall |       F1 |   PR-AUC |   ROC-AUC |   Cost per 1000 |
+|:-----------------------------|-----:|-----:|-----:|-----:|-----------:|------------:|---------:|---------:|---------:|----------:|----------------:|
+| Default Logistic Regression  | 2229 |    6 |  144 |   13 |   0.937291 |    0.684211 | 0.082803 | 0.147727 | 0.331291 |  0.808783 |     7261.705686 |
+| Balanced Logistic Regression | 1646 |  589 |   45 |  112 |   0.734950 |    0.159772 | 0.713376 | 0.261072 | 0.326799 |  0.808498 |     5951.086957 |
 
 #### Default Logistic Regression
 
-##### Confusion Matrix
-Rows = actual classes; columns = predicted classes.
+Confusion matrix: rows actual, columns predicted.
 
 ```text
-[[2232    3]
- [ 147   10]]
+[[2229    6]
+ [ 144   13]]
 ```
 
-- Accuracy: 0.9373
-- Precision: 0.7692
-- Recall: 0.0637
-- F1: 0.1176
+##### Manual metric verification
 
-#### Balanced Class-Weight Logistic Regression
+- Accuracy: (2229 + 13) / 2392 = 0.937291
+- Precision: 13 / (13 + 6) = 0.684211
+- Recall: 13 / (13 + 144) = 0.082803
+- F1: (2 x 13) / (2 x 13 + 6 + 144) = 0.147727
+- All manual metric assertions: PASSED
 
-##### Confusion Matrix
-```text
-[[1638  597]
- [  43  114]]
-```
+#### Balanced Logistic Regression
 
-- Accuracy: 0.7324
-- Precision: 0.1603
-- Recall: 0.7261
-- F1: 0.2627
-
-#### Manual Metric Verification
-
-Both models' precision, recall and F1 were calculated
-directly from confusion-matrix cells and compared with
-scikit-learn metric functions.
-
-#### Five Test Order Predictions
-
-For each order, the predicted class is determined by
-whether the cancellation probability is at least 0.5.
-
-#### Conclusion
-
-Class weighting is used to give greater importance to
-the minority cancellation class. Performance is compared
-using accuracy, precision, recall and F1.
-
-
-#### Manual Metric Verification Details
-
-##### Default Model
-- Manual Precision: 0.7692
-- Manual Recall: 0.0637
-- Manual F1: 0.1176
-- Library and manual metrics matched: PASS
-
-##### Balanced Model
-- Manual Precision: 0.1603
-- Manual Recall: 0.7261
-- Manual F1: 0.2627
-- Library and manual metrics matched: PASS
-
-#### Five Test Order Predictions
+Confusion matrix: rows actual, columns predicted.
 
 ```text
- order_id  actual_class  predicted_class  cancellation_probability
-   100376             0                0                  0.021290
-   105045             0                0                  0.232718
-   105272             0                0                  0.015089
-   104708             0                0                  0.007589
-   101619             1                0                  0.455535
+[[1646  589]
+ [  45  112]]
 ```
 
-The predicted class is based on the 0.5 probability threshold.
-A probability below 0.5 results in class 0, while a probability
-of 0.5 or greater results in class 1.
+##### Manual metric verification
+
+- Accuracy: (1646 + 112) / 2392 = 0.734950
+- Precision: 112 / (112 + 589) = 0.159772
+- Recall: 112 / (112 + 45) = 0.713376
+- F1: (2 x 112) / (2 x 112 + 589 + 45) = 0.261072
+- All manual metric assertions: PASSED
+
+#### Five test order predictions
+
+|      order_id |   actual |   default_probability |   default_prediction |   balanced_probability |   balanced_prediction |
+|--------------:|---------:|----------------------:|---------------------:|-----------------------:|----------------------:|
+| 100376.000000 | 0.000000 |              0.016224 |             0.000000 |               0.193504 |              0.000000 |
+| 105045.000000 | 0.000000 |              0.264870 |             0.000000 |               0.833168 |              1.000000 |
+| 105272.000000 | 0.000000 |              0.011280 |             0.000000 |               0.144087 |              0.000000 |
+| 104708.000000 | 0.000000 |              0.008522 |             0.000000 |               0.114974 |              0.000000 |
+| 101619.000000 | 1.000000 |              0.514613 |             1.000000 |               0.935116 |              1.000000 |
+
+#### Interpretation
+
+- Default recall: 0.082803
+- Balanced recall: 0.713376
+- Default false negatives: 144
+- Balanced false negatives: 45
+- Class weighting increases the importance of cancellation cases.
+- Accuracy alone is insufficient for this imbalanced problem.
+- Business cost uses INR 120 per FN and INR 15 per FP.
+- Final model selection will use training cross-validation.
+- These results are audit re-evaluations of a previously examined test set.
 
 ---
 
-## 4. Decision Tree and Pruning
+## Task 12 - Imbalance Handling and Cross-Validation
+
+Source report: `partB_imbalance_cv.md`
+
+### Part B - Cancellation Risk Imbalance CV
+
+#### Dataset and validation methodology
+
+- Source: data/train.csv
+- Training rows: 9568
+- Positive cases: 626
+- Negative cases: 8942
+- Approved features: 9
+- Stratified five-fold CV, shuffle=True, seed=42.
+- Identical folds for all five approaches.
+- Imputation and encoding fitted inside each fold.
+- Numeric scaling applied to linear models only.
+- Linear models use drop-first one-hot encoding.
+- Tree models use full one-hot encoding.
+- SMOTE applied only during training-fold fitting.
+- XGBoost weight calculated from each fitting fold.
+- Test dataset not accessed.
+- SMOTE on encoded features is retained for the required comparison; interpolated categorical indicators may be fractional.
+- PR-AUC refers to average precision.
+
+#### Model comparison
+
+| Model                          |   Mean Precision |   Mean Recall |   Mean F1 |   Mean PR-AUC |   Mean ROC-AUC |   PR-AUC SD |
+|:-------------------------------|-----------------:|--------------:|----------:|--------------:|---------------:|------------:|
+| Logistic Regression - Default  |         0.545844 |      0.057511 |  0.103576 |      0.274547 |       0.787428 |    0.037316 |
+| Logistic Regression - Balanced |         0.159326 |      0.712508 |  0.260336 |      0.270325 |       0.785353 |    0.038216 |
+| Logistic Regression - SMOTE    |         0.153812 |      0.693371 |  0.251711 |      0.269142 |       0.782553 |    0.040437 |
+| Random Forest - Balanced       |         0.358078 |      0.135835 |  0.196675 |      0.218371 |       0.758850 |    0.029288 |
+| XGBoost - Weighted             |         0.229617 |      0.242870 |  0.234720 |      0.190679 |       0.704233 |    0.032814 |
+
+#### Individual fold results
+
+|   Fold | Model                          |   Precision |   Recall |       F1 |   PR-AUC |   ROC-AUC |
+|-------:|:-------------------------------|------------:|---------:|---------:|---------:|----------:|
+|      1 | Logistic Regression - Default  |    0.636364 | 0.056000 | 0.102941 | 0.317289 |  0.823173 |
+|      1 | Logistic Regression - Balanced |    0.169748 | 0.808000 | 0.280556 | 0.311336 |  0.820686 |
+|      1 | Logistic Regression - SMOTE    |    0.164706 | 0.784000 | 0.272222 | 0.304674 |  0.816241 |
+|      1 | Random Forest - Balanced       |    0.372549 | 0.152000 | 0.215909 | 0.252631 |  0.782504 |
+|      1 | XGBoost - Weighted             |    0.242236 | 0.312000 | 0.272727 | 0.230731 |  0.745619 |
+|      2 | Logistic Regression - Default  |    0.642857 | 0.072000 | 0.129496 | 0.302859 |  0.797469 |
+|      2 | Logistic Regression - Balanced |    0.150519 | 0.696000 | 0.247511 | 0.301378 |  0.793122 |
+|      2 | Logistic Regression - SMOTE    |    0.147260 | 0.688000 | 0.242595 | 0.311578 |  0.791392 |
+|      2 | Random Forest - Balanced       |    0.442308 | 0.184000 | 0.259887 | 0.241558 |  0.756054 |
+|      2 | XGBoost - Weighted             |    0.230769 | 0.264000 | 0.246269 | 0.207027 |  0.712510 |
+|      3 | Logistic Regression - Default  |    0.500000 | 0.055556 | 0.100000 | 0.245586 |  0.767893 |
+|      3 | Logistic Regression - Balanced |    0.154676 | 0.682540 | 0.252199 | 0.232814 |  0.766548 |
+|      3 | Logistic Regression - SMOTE    |    0.148080 | 0.642857 | 0.240713 | 0.227647 |  0.759623 |
+|      3 | Random Forest - Balanced       |    0.309524 | 0.103175 | 0.154762 | 0.209222 |  0.762253 |
+|      3 | XGBoost - Weighted             |    0.222222 | 0.206349 | 0.213992 | 0.150272 |  0.666880 |
+|      4 | Logistic Regression - Default  |    0.600000 | 0.048000 | 0.088889 | 0.278164 |  0.780966 |
+|      4 | Logistic Regression - Balanced |    0.164751 | 0.688000 | 0.265842 | 0.277459 |  0.778926 |
+|      4 | Logistic Regression - SMOTE    |    0.156134 | 0.672000 | 0.253394 | 0.274253 |  0.778161 |
+|      4 | Random Forest - Balanced       |    0.318182 | 0.112000 | 0.165680 | 0.209543 |  0.753291 |
+|      4 | XGBoost - Weighted             |    0.261682 | 0.224000 | 0.241379 | 0.201053 |  0.702685 |
+|      5 | Logistic Regression - Default  |    0.350000 | 0.056000 | 0.096552 | 0.228836 |  0.767638 |
+|      5 | Logistic Regression - Balanced |    0.156934 | 0.688000 | 0.255572 | 0.228641 |  0.767481 |
+|      5 | Logistic Regression - SMOTE    |    0.152878 | 0.680000 | 0.249633 | 0.227558 |  0.767347 |
+|      5 | Random Forest - Balanced       |    0.347826 | 0.128000 | 0.187135 | 0.178899 |  0.740148 |
+|      5 | XGBoost - Weighted             |    0.191176 | 0.208000 | 0.199234 | 0.164311 |  0.693472 |
+
+#### Model selection
+
+- Selected model: Logistic Regression - Default
+- Mean CV PR-AUC: 0.274547
+- Standard deviation: 0.037316
+- Runner-up: Logistic Regression - Balanced
+- PR-AUC difference: 0.004221
+- Reference standard deviation: 0.038216
+- Descriptive near tie: True
+- Near-tie rule is descriptive, not a significance test.
+- Selection criterion: highest mean CV PR-AUC.
+- Business-cost threshold tuning follows model selection.
+
+#### Verification
+
+- All 25 model-fold evaluations completed.
+- Each training order appeared in validation exactly once.
+- No overlap between fitting and validation indices.
+- All predicted probabilities finite and within [0, 1].
+
+---
+
+## Task 13 - Decision Tree and Pruning
 
 Source report: `partB_decision_tree_pruning.md`
 
@@ -258,13 +374,17 @@ Source report: `partB_decision_tree_pruning.md`
 
 #### Dataset
 
-- Training dataset: `data/train_imputed.csv`
-- Test dataset: `data/test_imputed.csv`
+- Training dataset: `data/train.csv`
+- Test dataset: `data/test.csv`
 - Training rows: 9568
 - Test rows: 2392
 - Target: `cancelled`
 - Metric: Average Precision (PR-AUC)
 - Preprocessing was fitted only on training data.
+- Median/mode imputation uses training statistics.
+- Full one-hot encoding is used for tree models.
+- Numeric features are not standardized.
+- Results are audit re-evaluations of a previously examined test set.
 
 #### Unpruned Decision Tree
 
@@ -378,372 +498,340 @@ evaluate whether pruning improved generalization.
 
 ---
 
-## 5. Imbalance Handling and Cross-Validation
-
-Source report: `partB_imbalance_cv.md`
-
-### Part B - Cancellation Risk Imbalance CV
-
-#### Dataset
-
-- Dataset: `data/train_imputed.csv`
-- Training rows: 9568
-- Features: 9
-- Validation: Stratified 5-fold CV
-- Shuffle: True
-- Random state: 42
-- Same folds used for all five approaches
-- Test set was not used during model comparison
-- SMOTE was applied only inside training folds
-
-#### Class Distribution
-
-- Negative class (0): 8942
-- Positive class (1): 626
-- Negative/positive ratio: 14.2843
-
-#### Model Comparison
-
-| Model                          |   Mean Precision |   Mean Recall |   Mean F1 |   Mean PR-AUC |   Mean ROC-AUC |   PR-AUC SD |
-|:-------------------------------|-----------------:|--------------:|----------:|--------------:|---------------:|------------:|
-| Logistic Regression - Default  |           0.5458 |        0.0575 |    0.1036 |        0.2733 |         0.7868 |      0.0377 |
-| Logistic Regression - Balanced |           0.1588 |        0.7109 |    0.2595 |        0.2703 |         0.7852 |      0.0385 |
-| Logistic Regression - SMOTE    |           0.1565 |        0.6997 |    0.2557 |        0.2689 |         0.7844 |      0.0387 |
-| Random Forest - Balanced       |           0.3745 |        0.1390 |    0.2025 |        0.2182 |         0.7594 |      0.0291 |
-| XGBoost - Weighted             |           0.2128 |        0.2333 |    0.2214 |        0.1866 |         0.7007 |      0.0330 |
-
-#### Best Model
-
-- Selected model: **Logistic Regression - Default**
-- Mean CV PR-AUC: 0.2733
-- PR-AUC standard deviation: 0.0377
-- Selection criterion: highest mean CV PR-AUC
-
-#### Near-Tie Assessment
-The top two mean CV PR-AUC values differ by less than the larger of their fold PR-AUC standard deviations. The result is considered a near tie. The model with the highest mean CV PR-AUC is still selected.
-
-#### Leakage and Resampling Controls
-- The held-out test set was not used in this comparison.
-- The same stratified folds were used for every approach.
-- Preprocessing was fitted separately within each training fold.
-- SMOTE was performed only inside the imbalanced-learn pipeline during training-fold fitting.
-- Validation folds were never oversampled.
-- PR-AUC refers to average precision.
-
----
-
-## 6. Cancellation Model Comparison
-
-Source report: `partB_cancel_model_comparison.md`
-
-### Part B - Task 21: Cancellation Model Comparison
-
-#### Dataset
-
-- Training rows: 9568
-- Validation rows: 1914
-- Test rows: 2392
-- Target: cancelled
-- Test set: same 2,392 orders for all models
-
-#### Business Cost
-
-- False Negative cost: INR 120
-- False Positive cost: INR 15
-- Cost per 1000 orders = (FN x 120 + FP x 15) / N x 1000
-
-#### Threshold Selection
-
-| Model | Threshold | Selection Method |
-|---|---:|---|
-| Logistic Regression | 0.10 | Saved 5-fold OOF training cost-minimization threshold |
-| XGBoost | 0.60 | Validation split cost minimization |
-| Neural Network | 0.69 | Task 20 validation split cost minimization |
-
-Test data was not used to select thresholds.
-
-#### Test Results
-
-|                     |   PR-AUC |   Precision |   Recall |        TN |       FP |      FN |      TP |   Cost INR per 1000 |   Threshold |
-|:--------------------|---------:|------------:|---------:|----------:|---------:|--------:|--------:|--------------------:|------------:|
-| Logistic Regression |   0.3308 |      0.2210 |   0.6178 | 1893.0000 | 342.0000 | 60.0000 | 97.0000 |           5154.6823 |      0.1000 |
-| XGBoost             |   0.3256 |      0.2368 |   0.5414 | 1961.0000 | 274.0000 | 72.0000 | 85.0000 |           5330.2676 |      0.6000 |
-| Neural Network      |   0.3398 |      0.2761 |   0.5223 | 2020.0000 | 215.0000 | 75.0000 | 82.0000 |           5110.7860 |      0.6900 |
-
-#### Confusion Matrix Counts
-
-| Model | TN | FP | FN | TP |
-|---|---:|---:|---:|---:|
-| Logistic Regression | 1893 | 342 | 60 | 97 |
-| XGBoost | 1961 | 274 | 72 | 85 |
-| Neural Network | 2020 | 215 | 75 | 82 |
-
-#### Methodological Notes
-
-- All models are evaluated on the same held-out test orders.
-- PR-AUC is computed from predicted probabilities.
-- Precision, recall, and business cost use each model's training-derived threshold.
-- Logistic Regression uses the feature set and preprocessing from the threshold-tuning script.
-- XGBoost uses the saved Task 16 pipeline.
-- Neural Network uses the Task 20 saved checkpoint.
-- XGBoost threshold selection uses a validation subset with a model fitted only on the remaining training subset.
-- The neural checkpoint was selected using Task 20 validation PR-AUC; its threshold is selected on that same validation subset.
-- Logistic Regression and XGBoost final models use all training rows. The neural checkpoint was trained on the Task 20 training subset.
-
-#### Recommendation
-
-Choose the model with the best test business cost while considering PR-AUC, recall, precision, interpretability, and operating complexity.
-
-Logistic Regression is easier to explain and maintain. XGBoost can capture nonlinear patterns but has greater model complexity. The neural network adds training and deployment complexity and should be preferred only if its measured results justify that added burden.
-
-Final model selection should be based on the measured results above, not accuracy alone.
-
----
-
-## 7. Cost-Sensitive Threshold Tuning
+## Task 14 - Cost-Sensitive Threshold Tuning
 
 Source report: `partB_cancel_threshold_tuning.md`
 
-### Part B - Cancellation Risk Threshold Tuning by Business Cost
+### Part B - Cancellation Threshold Optimization
 
-#### Dataset
+#### Methodology
 
+- Model: Default Logistic Regression
+- Selection: highest mean training CV average precision.
 - Training rows: 9568
 - Test rows: 2392
-- Target: cancelled
-- Model: Default Logistic Regression
-- Training threshold selection: Out-of-fold probabilities
-- CV: Stratified 5-fold
-- Shuffle: True
-- Random state: 42
+- Stratified five-fold CV, shuffle=True, seed=42.
+- Fold-safe imputation, scaling and encoding.
+- Threshold selected using training OOF probabilities.
+- Threshold range: 0.05 to 0.95, step 0.01.
+- Ties resolved using the lower threshold.
+- False negative cost: INR 120.
+- False positive cost: INR 15.
+- Test data accessed only after threshold selection.
 
-#### Business Cost Assumptions
+#### Complete OOF threshold sweep
 
-- False Negative cost: INR 120
-- False Positive cost: INR 15
+|   Threshold |          TN |          FP |         FN |         TP |   Precision |   Recall |       F1 |   Total Cost INR |   Cost per 1000 |
+|------------:|------------:|------------:|-----------:|-----------:|------------:|---------:|---------:|-----------------:|----------------:|
+|    0.050000 | 5744.000000 | 3198.000000 | 140.000000 | 486.000000 |    0.131922 | 0.776358 | 0.225522 |     64770.000000 |     6769.439799 |
+|    0.060000 | 6290.000000 | 2652.000000 | 166.000000 | 460.000000 |    0.147815 | 0.734824 | 0.246121 |     59700.000000 |     6239.548495 |
+|    0.070000 | 6738.000000 | 2204.000000 | 191.000000 | 435.000000 |    0.164835 | 0.694888 | 0.266462 |     55980.000000 |     5850.752508 |
+|    0.080000 | 7044.000000 | 1898.000000 | 220.000000 | 406.000000 |    0.176215 | 0.648562 | 0.277133 |     54870.000000 |     5734.740803 |
+|    0.090000 | 7323.000000 | 1619.000000 | 249.000000 | 377.000000 |    0.188878 | 0.602236 | 0.287567 |     54165.000000 |     5661.057692 |
+|    0.100000 | 7544.000000 | 1398.000000 | 274.000000 | 352.000000 |    0.201143 | 0.562300 | 0.296296 |     53850.000000 |     5628.135452 |
+|    0.110000 | 7731.000000 | 1211.000000 | 302.000000 | 324.000000 |    0.211075 | 0.517572 | 0.299861 |     54405.000000 |     5686.141304 |
+|    0.120000 | 7885.000000 | 1057.000000 | 324.000000 | 302.000000 |    0.222222 | 0.482428 | 0.304282 |     54735.000000 |     5720.631271 |
+|    0.130000 | 8006.000000 |  936.000000 | 346.000000 | 280.000000 |    0.230263 | 0.447284 | 0.304017 |     55560.000000 |     5806.856187 |
+|    0.140000 | 8113.000000 |  829.000000 | 362.000000 | 264.000000 |    0.241537 | 0.421725 | 0.307155 |     55875.000000 |     5839.778428 |
+|    0.150000 | 8195.000000 |  747.000000 | 379.000000 | 247.000000 |    0.248491 | 0.394569 | 0.304938 |     56685.000000 |     5924.435619 |
+|    0.160000 | 8297.000000 |  645.000000 | 391.000000 | 235.000000 |    0.267045 | 0.375399 | 0.312085 |     56595.000000 |     5915.029264 |
+|    0.170000 | 8355.000000 |  587.000000 | 404.000000 | 222.000000 |    0.274413 | 0.354633 | 0.309408 |     57285.000000 |     5987.144649 |
+|    0.180000 | 8412.000000 |  530.000000 | 416.000000 | 210.000000 |    0.283784 | 0.335463 | 0.307467 |     57870.000000 |     6048.285953 |
+|    0.190000 | 8480.000000 |  462.000000 | 423.000000 | 203.000000 |    0.305263 | 0.324281 | 0.314485 |     57690.000000 |     6029.473244 |
+|    0.200000 | 8526.000000 |  416.000000 | 436.000000 | 190.000000 |    0.313531 | 0.303514 | 0.308442 |     58560.000000 |     6120.401338 |
+|    0.210000 | 8568.000000 |  374.000000 | 446.000000 | 180.000000 |    0.324910 | 0.287540 | 0.305085 |     59130.000000 |     6179.974916 |
+|    0.220000 | 8603.000000 |  339.000000 | 453.000000 | 173.000000 |    0.337891 | 0.276358 | 0.304042 |     59445.000000 |     6212.897157 |
+|    0.230000 | 8637.000000 |  305.000000 | 460.000000 | 166.000000 |    0.352442 | 0.265176 | 0.302644 |     59775.000000 |     6247.387124 |
+|    0.240000 | 8665.000000 |  277.000000 | 467.000000 | 159.000000 |    0.364679 | 0.253994 | 0.299435 |     60195.000000 |     6291.283445 |
+|    0.250000 | 8697.000000 |  245.000000 | 478.000000 | 148.000000 |    0.376590 | 0.236422 | 0.290481 |     61035.000000 |     6379.076087 |
+|    0.260000 | 8727.000000 |  215.000000 | 488.000000 | 138.000000 |    0.390935 | 0.220447 | 0.281920 |     61785.000000 |     6457.462375 |
+|    0.270000 | 8751.000000 |  191.000000 | 498.000000 | 128.000000 |    0.401254 | 0.204473 | 0.270899 |     62625.000000 |     6545.255017 |
+|    0.280000 | 8776.000000 |  166.000000 | 503.000000 | 123.000000 |    0.425606 | 0.196486 | 0.268852 |     62850.000000 |     6568.770903 |
+|    0.290000 | 8792.000000 |  150.000000 | 508.000000 | 118.000000 |    0.440299 | 0.188498 | 0.263982 |     63210.000000 |     6606.396321 |
+|    0.300000 | 8806.000000 |  136.000000 | 511.000000 | 115.000000 |    0.458167 | 0.183706 | 0.262258 |     63360.000000 |     6622.073579 |
+|    0.310000 | 8821.000000 |  121.000000 | 513.000000 | 113.000000 |    0.482906 | 0.180511 | 0.262791 |     63375.000000 |     6623.641304 |
+|    0.320000 | 8829.000000 |  113.000000 | 515.000000 | 111.000000 |    0.495536 | 0.177316 | 0.261176 |     63495.000000 |     6636.183110 |
+|    0.330000 | 8835.000000 |  107.000000 | 520.000000 | 106.000000 |    0.497653 | 0.169329 | 0.252682 |     64005.000000 |     6689.485786 |
+|    0.340000 | 8842.000000 |  100.000000 | 523.000000 | 103.000000 |    0.507389 | 0.164537 | 0.248492 |     64260.000000 |     6716.137124 |
+|    0.350000 | 8856.000000 |   86.000000 | 529.000000 |  97.000000 |    0.530055 | 0.154952 | 0.239802 |     64770.000000 |     6769.439799 |
+|    0.360000 | 8863.000000 |   79.000000 | 532.000000 |  94.000000 |    0.543353 | 0.150160 | 0.235294 |     65025.000000 |     6796.091137 |
+|    0.370000 | 8866.000000 |   76.000000 | 538.000000 |  88.000000 |    0.536585 | 0.140575 | 0.222785 |     65700.000000 |     6866.638796 |
+|    0.380000 | 8872.000000 |   70.000000 | 542.000000 |  84.000000 |    0.545455 | 0.134185 | 0.215385 |     66090.000000 |     6907.399666 |
+|    0.390000 | 8875.000000 |   67.000000 | 548.000000 |  78.000000 |    0.537931 | 0.124601 | 0.202335 |     66765.000000 |     6977.947324 |
+|    0.400000 | 8879.000000 |   63.000000 | 553.000000 |  73.000000 |    0.536765 | 0.116613 | 0.191601 |     67305.000000 |     7034.385452 |
+|    0.410000 | 8884.000000 |   58.000000 | 555.000000 |  71.000000 |    0.550388 | 0.113419 | 0.188079 |     67470.000000 |     7051.630435 |
+|    0.420000 | 8886.000000 |   56.000000 | 557.000000 |  69.000000 |    0.552000 | 0.110224 | 0.183755 |     67680.000000 |     7073.578595 |
+|    0.430000 | 8886.000000 |   56.000000 | 560.000000 |  66.000000 |    0.540984 | 0.105431 | 0.176471 |     68040.000000 |     7111.204013 |
+|    0.440000 | 8890.000000 |   52.000000 | 567.000000 |  59.000000 |    0.531532 | 0.094249 | 0.160109 |     68820.000000 |     7192.725753 |
+|    0.450000 | 8893.000000 |   49.000000 | 575.000000 |  51.000000 |    0.510000 | 0.081470 | 0.140496 |     69735.000000 |     7288.357023 |
+|    0.460000 | 8897.000000 |   45.000000 | 582.000000 |  44.000000 |    0.494382 | 0.070288 | 0.123077 |     70515.000000 |     7369.878763 |
+|    0.470000 | 8898.000000 |   44.000000 | 583.000000 |  43.000000 |    0.494253 | 0.068690 | 0.120617 |     70620.000000 |     7380.852843 |
+|    0.480000 | 8904.000000 |   38.000000 | 585.000000 |  41.000000 |    0.518987 | 0.065495 | 0.116312 |     70770.000000 |     7396.530100 |
+|    0.490000 | 8907.000000 |   35.000000 | 589.000000 |  37.000000 |    0.513889 | 0.059105 | 0.106017 |     71205.000000 |     7441.994147 |
+|    0.500000 | 8909.000000 |   33.000000 | 590.000000 |  36.000000 |    0.521739 | 0.057508 | 0.103597 |     71295.000000 |     7451.400502 |
+|    0.510000 | 8910.000000 |   32.000000 | 593.000000 |  33.000000 |    0.507692 | 0.052716 | 0.095514 |     71640.000000 |     7487.458194 |
+|    0.520000 | 8914.000000 |   28.000000 | 596.000000 |  30.000000 |    0.517241 | 0.047923 | 0.087719 |     71940.000000 |     7518.812709 |
+|    0.530000 | 8916.000000 |   26.000000 | 597.000000 |  29.000000 |    0.527273 | 0.046326 | 0.085169 |     72030.000000 |     7528.219064 |
+|    0.540000 | 8919.000000 |   23.000000 | 600.000000 |  26.000000 |    0.530612 | 0.041534 | 0.077037 |     72345.000000 |     7561.141304 |
+|    0.550000 | 8920.000000 |   22.000000 | 602.000000 |  24.000000 |    0.521739 | 0.038339 | 0.071429 |     72570.000000 |     7584.657191 |
+|    0.560000 | 8922.000000 |   20.000000 | 603.000000 |  23.000000 |    0.534884 | 0.036741 | 0.068759 |     72660.000000 |     7594.063545 |
+|    0.570000 | 8923.000000 |   19.000000 | 605.000000 |  21.000000 |    0.525000 | 0.033546 | 0.063063 |     72885.000000 |     7617.579431 |
+|    0.580000 | 8925.000000 |   17.000000 | 607.000000 |  19.000000 |    0.527778 | 0.030351 | 0.057402 |     73095.000000 |     7639.527592 |
+|    0.590000 | 8926.000000 |   16.000000 | 608.000000 |  18.000000 |    0.529412 | 0.028754 | 0.054545 |     73200.000000 |     7650.501672 |
+|    0.600000 | 8928.000000 |   14.000000 | 608.000000 |  18.000000 |    0.562500 | 0.028754 | 0.054711 |     73170.000000 |     7647.366221 |
+|    0.610000 | 8928.000000 |   14.000000 | 611.000000 |  15.000000 |    0.517241 | 0.023962 | 0.045802 |     73530.000000 |     7684.991639 |
+|    0.620000 | 8929.000000 |   13.000000 | 616.000000 |  10.000000 |    0.434783 | 0.015974 | 0.030817 |     74115.000000 |     7746.132943 |
+|    0.630000 | 8929.000000 |   13.000000 | 621.000000 |   5.000000 |    0.277778 | 0.007987 | 0.015528 |     74715.000000 |     7808.841973 |
+|    0.640000 | 8929.000000 |   13.000000 | 621.000000 |   5.000000 |    0.277778 | 0.007987 | 0.015528 |     74715.000000 |     7808.841973 |
+|    0.650000 | 8932.000000 |   10.000000 | 621.000000 |   5.000000 |    0.333333 | 0.007987 | 0.015601 |     74670.000000 |     7804.138796 |
+|    0.660000 | 8933.000000 |    9.000000 | 621.000000 |   5.000000 |    0.357143 | 0.007987 | 0.015625 |     74655.000000 |     7802.571070 |
+|    0.670000 | 8933.000000 |    9.000000 | 621.000000 |   5.000000 |    0.357143 | 0.007987 | 0.015625 |     74655.000000 |     7802.571070 |
+|    0.680000 | 8935.000000 |    7.000000 | 621.000000 |   5.000000 |    0.416667 | 0.007987 | 0.015674 |     74625.000000 |     7799.435619 |
+|    0.690000 | 8937.000000 |    5.000000 | 621.000000 |   5.000000 |    0.500000 | 0.007987 | 0.015723 |     74595.000000 |     7796.300167 |
+|    0.700000 | 8937.000000 |    5.000000 | 622.000000 |   4.000000 |    0.444444 | 0.006390 | 0.012598 |     74715.000000 |     7808.841973 |
+|    0.710000 | 8937.000000 |    5.000000 | 622.000000 |   4.000000 |    0.444444 | 0.006390 | 0.012598 |     74715.000000 |     7808.841973 |
+|    0.720000 | 8938.000000 |    4.000000 | 622.000000 |   4.000000 |    0.500000 | 0.006390 | 0.012618 |     74700.000000 |     7807.274247 |
+|    0.730000 | 8940.000000 |    2.000000 | 623.000000 |   3.000000 |    0.600000 | 0.004792 | 0.009509 |     74790.000000 |     7816.680602 |
+|    0.740000 | 8940.000000 |    2.000000 | 623.000000 |   3.000000 |    0.600000 | 0.004792 | 0.009509 |     74790.000000 |     7816.680602 |
+|    0.750000 | 8941.000000 |    1.000000 | 623.000000 |   3.000000 |    0.750000 | 0.004792 | 0.009524 |     74775.000000 |     7815.112876 |
+|    0.760000 | 8941.000000 |    1.000000 | 624.000000 |   2.000000 |    0.666667 | 0.003195 | 0.006359 |     74895.000000 |     7827.654682 |
+|    0.770000 | 8941.000000 |    1.000000 | 624.000000 |   2.000000 |    0.666667 | 0.003195 | 0.006359 |     74895.000000 |     7827.654682 |
+|    0.780000 | 8941.000000 |    1.000000 | 624.000000 |   2.000000 |    0.666667 | 0.003195 | 0.006359 |     74895.000000 |     7827.654682 |
+|    0.790000 | 8941.000000 |    1.000000 | 624.000000 |   2.000000 |    0.666667 | 0.003195 | 0.006359 |     74895.000000 |     7827.654682 |
+|    0.800000 | 8941.000000 |    1.000000 | 624.000000 |   2.000000 |    0.666667 | 0.003195 | 0.006359 |     74895.000000 |     7827.654682 |
+|    0.810000 | 8941.000000 |    1.000000 | 624.000000 |   2.000000 |    0.666667 | 0.003195 | 0.006359 |     74895.000000 |     7827.654682 |
+|    0.820000 | 8941.000000 |    1.000000 | 624.000000 |   2.000000 |    0.666667 | 0.003195 | 0.006359 |     74895.000000 |     7827.654682 |
+|    0.830000 | 8941.000000 |    1.000000 | 624.000000 |   2.000000 |    0.666667 | 0.003195 | 0.006359 |     74895.000000 |     7827.654682 |
+|    0.840000 | 8941.000000 |    1.000000 | 625.000000 |   1.000000 |    0.500000 | 0.001597 | 0.003185 |     75015.000000 |     7840.196488 |
+|    0.850000 | 8941.000000 |    1.000000 | 625.000000 |   1.000000 |    0.500000 | 0.001597 | 0.003185 |     75015.000000 |     7840.196488 |
+|    0.860000 | 8941.000000 |    1.000000 | 625.000000 |   1.000000 |    0.500000 | 0.001597 | 0.003185 |     75015.000000 |     7840.196488 |
+|    0.870000 | 8942.000000 |    0.000000 | 625.000000 |   1.000000 |    1.000000 | 0.001597 | 0.003190 |     75000.000000 |     7838.628763 |
+|    0.880000 | 8942.000000 |    0.000000 | 625.000000 |   1.000000 |    1.000000 | 0.001597 | 0.003190 |     75000.000000 |     7838.628763 |
+|    0.890000 | 8942.000000 |    0.000000 | 625.000000 |   1.000000 |    1.000000 | 0.001597 | 0.003190 |     75000.000000 |     7838.628763 |
+|    0.900000 | 8942.000000 |    0.000000 | 626.000000 |   0.000000 |    0.000000 | 0.000000 | 0.000000 |     75120.000000 |     7851.170569 |
+|    0.910000 | 8942.000000 |    0.000000 | 626.000000 |   0.000000 |    0.000000 | 0.000000 | 0.000000 |     75120.000000 |     7851.170569 |
+|    0.920000 | 8942.000000 |    0.000000 | 626.000000 |   0.000000 |    0.000000 | 0.000000 | 0.000000 |     75120.000000 |     7851.170569 |
+|    0.930000 | 8942.000000 |    0.000000 | 626.000000 |   0.000000 |    0.000000 | 0.000000 | 0.000000 |     75120.000000 |     7851.170569 |
+|    0.940000 | 8942.000000 |    0.000000 | 626.000000 |   0.000000 |    0.000000 | 0.000000 | 0.000000 |     75120.000000 |     7851.170569 |
+|    0.950000 | 8942.000000 |    0.000000 | 626.000000 |   0.000000 |    0.000000 | 0.000000 | 0.000000 |     75120.000000 |     7851.170569 |
 
-Cost per 1000 orders:
-
-Total cost = (120 x False Negatives + 15 x False Positives)
-             / Number of orders x 1000
-
-#### Threshold Sweep
-
-Thresholds from 0.05 to 0.95 in increments of 0.01.
-
-|   Threshold |      TN |      FP |     FN |     TP |   Total Cost INR |   Cost INR per 1000 Orders |
-|------------:|--------:|--------:|-------:|-------:|-----------------:|---------------------------:|
-|        0.05 | 5746.00 | 3196.00 | 141.00 | 485.00 |         64860.00 |                    6778.85 |
-|        0.06 | 6285.00 | 2657.00 | 166.00 | 460.00 |         59775.00 |                    6247.39 |
-|        0.07 | 6740.00 | 2202.00 | 195.00 | 431.00 |         56430.00 |                    5897.78 |
-|        0.08 | 7042.00 | 1900.00 | 219.00 | 407.00 |         54780.00 |                    5725.33 |
-|        0.09 | 7324.00 | 1618.00 | 247.00 | 379.00 |         53910.00 |                    5634.41 |
-|        0.10 | 7542.00 | 1400.00 | 274.00 | 352.00 |         53880.00 |                    5631.27 |
-|        0.11 | 7731.00 | 1211.00 | 301.00 | 325.00 |         54285.00 |                    5673.60 |
-|        0.12 | 7880.00 | 1062.00 | 323.00 | 303.00 |         54690.00 |                    5715.93 |
-|        0.13 | 8002.00 |  940.00 | 345.00 | 281.00 |         55500.00 |                    5800.59 |
-|        0.14 | 8116.00 |  826.00 | 361.00 | 265.00 |         55710.00 |                    5822.53 |
-|        0.15 | 8198.00 |  744.00 | 380.00 | 246.00 |         56760.00 |                    5932.27 |
-|        0.16 | 8291.00 |  651.00 | 393.00 | 233.00 |         56925.00 |                    5949.52 |
-|        0.17 | 8353.00 |  589.00 | 404.00 | 222.00 |         57315.00 |                    5990.28 |
-|        0.18 | 8411.00 |  531.00 | 415.00 | 211.00 |         57765.00 |                    6037.31 |
-|        0.19 | 8479.00 |  463.00 | 421.00 | 205.00 |         57465.00 |                    6005.96 |
-|        0.20 | 8520.00 |  422.00 | 436.00 | 190.00 |         58650.00 |                    6129.81 |
-|        0.21 | 8563.00 |  379.00 | 446.00 | 180.00 |         59205.00 |                    6187.81 |
-|        0.22 | 8598.00 |  344.00 | 452.00 | 174.00 |         59400.00 |                    6208.19 |
-|        0.23 | 8629.00 |  313.00 | 459.00 | 167.00 |         59775.00 |                    6247.39 |
-|        0.24 | 8665.00 |  277.00 | 468.00 | 158.00 |         60315.00 |                    6303.83 |
-|        0.25 | 8689.00 |  253.00 | 477.00 | 149.00 |         61035.00 |                    6379.08 |
-|        0.26 | 8723.00 |  219.00 | 488.00 | 138.00 |         61845.00 |                    6463.73 |
-|        0.27 | 8749.00 |  193.00 | 497.00 | 129.00 |         62535.00 |                    6535.85 |
-|        0.28 | 8771.00 |  171.00 | 502.00 | 124.00 |         62805.00 |                    6564.07 |
-|        0.29 | 8788.00 |  154.00 | 508.00 | 118.00 |         63270.00 |                    6612.67 |
-|        0.30 | 8804.00 |  138.00 | 510.00 | 116.00 |         63270.00 |                    6612.67 |
-|        0.31 | 8817.00 |  125.00 | 515.00 | 111.00 |         63675.00 |                    6655.00 |
-|        0.32 | 8826.00 |  116.00 | 515.00 | 111.00 |         63540.00 |                    6640.89 |
-|        0.33 | 8833.00 |  109.00 | 517.00 | 109.00 |         63675.00 |                    6655.00 |
-|        0.34 | 8839.00 |  103.00 | 523.00 | 103.00 |         64305.00 |                    6720.84 |
-|        0.35 | 8853.00 |   89.00 | 528.00 |  98.00 |         64695.00 |                    6761.60 |
-|        0.36 | 8860.00 |   82.00 | 533.00 |  93.00 |         65190.00 |                    6813.34 |
-|        0.37 | 8863.00 |   79.00 | 537.00 |  89.00 |         65625.00 |                    6858.80 |
-|        0.38 | 8868.00 |   74.00 | 541.00 |  85.00 |         66030.00 |                    6901.13 |
-|        0.39 | 8875.00 |   67.00 | 548.00 |  78.00 |         66765.00 |                    6977.95 |
-|        0.40 | 8879.00 |   63.00 | 552.00 |  74.00 |         67185.00 |                    7021.84 |
-|        0.41 | 8882.00 |   60.00 | 555.00 |  71.00 |         67500.00 |                    7054.77 |
-|        0.42 | 8886.00 |   56.00 | 558.00 |  68.00 |         67800.00 |                    7086.12 |
-|        0.43 | 8887.00 |   55.00 | 560.00 |  66.00 |         68025.00 |                    7109.64 |
-|        0.44 | 8890.00 |   52.00 | 565.00 |  61.00 |         68580.00 |                    7167.64 |
-|        0.45 | 8893.00 |   49.00 | 573.00 |  53.00 |         69495.00 |                    7263.27 |
-|        0.46 | 8894.00 |   48.00 | 581.00 |  45.00 |         70440.00 |                    7362.04 |
-|        0.47 | 8898.00 |   44.00 | 582.00 |  44.00 |         70500.00 |                    7368.31 |
-|        0.48 | 8903.00 |   39.00 | 585.00 |  41.00 |         70785.00 |                    7398.10 |
-|        0.49 | 8905.00 |   37.00 | 589.00 |  37.00 |         71235.00 |                    7445.13 |
-|        0.50 | 8909.00 |   33.00 | 590.00 |  36.00 |         71295.00 |                    7451.40 |
-|        0.51 | 8911.00 |   31.00 | 594.00 |  32.00 |         71745.00 |                    7498.43 |
-|        0.52 | 8914.00 |   28.00 | 596.00 |  30.00 |         71940.00 |                    7518.81 |
-|        0.53 | 8916.00 |   26.00 | 597.00 |  29.00 |         72030.00 |                    7528.22 |
-|        0.54 | 8918.00 |   24.00 | 599.00 |  27.00 |         72240.00 |                    7550.17 |
-|        0.55 | 8920.00 |   22.00 | 602.00 |  24.00 |         72570.00 |                    7584.66 |
-|        0.56 | 8920.00 |   22.00 | 603.00 |  23.00 |         72690.00 |                    7597.20 |
-|        0.57 | 8923.00 |   19.00 | 605.00 |  21.00 |         72885.00 |                    7617.58 |
-|        0.58 | 8925.00 |   17.00 | 607.00 |  19.00 |         73095.00 |                    7639.53 |
-|        0.59 | 8925.00 |   17.00 | 608.00 |  18.00 |         73215.00 |                    7652.07 |
-|        0.60 | 8928.00 |   14.00 | 608.00 |  18.00 |         73170.00 |                    7647.37 |
-|        0.61 | 8928.00 |   14.00 | 611.00 |  15.00 |         73530.00 |                    7684.99 |
-|        0.62 | 8929.00 |   13.00 | 616.00 |  10.00 |         74115.00 |                    7746.13 |
-|        0.63 | 8929.00 |   13.00 | 619.00 |   7.00 |         74475.00 |                    7783.76 |
-|        0.64 | 8929.00 |   13.00 | 621.00 |   5.00 |         74715.00 |                    7808.84 |
-|        0.65 | 8932.00 |   10.00 | 621.00 |   5.00 |         74670.00 |                    7804.14 |
-|        0.66 | 8933.00 |    9.00 | 621.00 |   5.00 |         74655.00 |                    7802.57 |
-|        0.67 | 8933.00 |    9.00 | 621.00 |   5.00 |         74655.00 |                    7802.57 |
-|        0.68 | 8934.00 |    8.00 | 621.00 |   5.00 |         74640.00 |                    7801.00 |
-|        0.69 | 8937.00 |    5.00 | 621.00 |   5.00 |         74595.00 |                    7796.30 |
-|        0.70 | 8937.00 |    5.00 | 622.00 |   4.00 |         74715.00 |                    7808.84 |
-|        0.71 | 8937.00 |    5.00 | 622.00 |   4.00 |         74715.00 |                    7808.84 |
-|        0.72 | 8938.00 |    4.00 | 622.00 |   4.00 |         74700.00 |                    7807.27 |
-|        0.73 | 8940.00 |    2.00 | 623.00 |   3.00 |         74790.00 |                    7816.68 |
-|        0.74 | 8940.00 |    2.00 | 623.00 |   3.00 |         74790.00 |                    7816.68 |
-|        0.75 | 8941.00 |    1.00 | 623.00 |   3.00 |         74775.00 |                    7815.11 |
-|        0.76 | 8941.00 |    1.00 | 624.00 |   2.00 |         74895.00 |                    7827.65 |
-|        0.77 | 8941.00 |    1.00 | 624.00 |   2.00 |         74895.00 |                    7827.65 |
-|        0.78 | 8941.00 |    1.00 | 624.00 |   2.00 |         74895.00 |                    7827.65 |
-|        0.79 | 8941.00 |    1.00 | 624.00 |   2.00 |         74895.00 |                    7827.65 |
-|        0.80 | 8941.00 |    1.00 | 624.00 |   2.00 |         74895.00 |                    7827.65 |
-|        0.81 | 8941.00 |    1.00 | 624.00 |   2.00 |         74895.00 |                    7827.65 |
-|        0.82 | 8941.00 |    1.00 | 624.00 |   2.00 |         74895.00 |                    7827.65 |
-|        0.83 | 8941.00 |    1.00 | 624.00 |   2.00 |         74895.00 |                    7827.65 |
-|        0.84 | 8941.00 |    1.00 | 624.00 |   2.00 |         74895.00 |                    7827.65 |
-|        0.85 | 8941.00 |    1.00 | 625.00 |   1.00 |         75015.00 |                    7840.20 |
-|        0.86 | 8941.00 |    1.00 | 625.00 |   1.00 |         75015.00 |                    7840.20 |
-|        0.87 | 8942.00 |    0.00 | 625.00 |   1.00 |         75000.00 |                    7838.63 |
-|        0.88 | 8942.00 |    0.00 | 625.00 |   1.00 |         75000.00 |                    7838.63 |
-|        0.89 | 8942.00 |    0.00 | 625.00 |   1.00 |         75000.00 |                    7838.63 |
-|        0.90 | 8942.00 |    0.00 | 625.00 |   1.00 |         75000.00 |                    7838.63 |
-|        0.91 | 8942.00 |    0.00 | 626.00 |   0.00 |         75120.00 |                    7851.17 |
-|        0.92 | 8942.00 |    0.00 | 626.00 |   0.00 |         75120.00 |                    7851.17 |
-|        0.93 | 8942.00 |    0.00 | 626.00 |   0.00 |         75120.00 |                    7851.17 |
-|        0.94 | 8942.00 |    0.00 | 626.00 |   0.00 |         75120.00 |                    7851.17 |
-|        0.95 | 8942.00 |    0.00 | 626.00 |   0.00 |         75120.00 |                    7851.17 |
-
-#### Selected Threshold
-
-- Selected threshold: 0.10
-- Selection method: Lowest OOF business cost
-- OOF cost per 1000 orders: INR 5631.27
-
-#### Test Results at Selected Threshold
+#### Selected threshold
 
 - Threshold: 0.10
-- Confusion matrix: [[1893, 342], [60, 97]]
-- Precision: 0.2210
-- Recall: 0.6178
-- Cost per 1000 orders: INR 5154.68
+- Selected OOF cost per 1000: INR 5628.14
+- Default OOF cost per 1000: INR 7451.40
 
-#### Test Results at Default Threshold 0.50
+#### Test evaluation
 
-- Threshold: 0.50
-- Confusion matrix: [[2229, 6], [144, 13]]
-- Precision: 0.6842
-- Recall: 0.0828
-- Cost per 1000 orders: INR 7261.71
+| Scenario            |   Threshold |   TN |   FP |   FN |   TP |   Precision |   Recall |       F1 |   Total Cost INR |   Cost per 1000 |
+|:--------------------|------------:|-----:|-----:|-----:|-----:|------------:|---------:|---------:|-----------------:|----------------:|
+| Default threshold   |    0.500000 | 2229 |    6 |  144 |   13 |    0.684211 | 0.082803 | 0.147727 |            17370 |     7261.705686 |
+| Optimized threshold |    0.100000 | 1895 |  340 |   61 |   96 |    0.220183 | 0.611465 | 0.323777 |            12420 |     5192.307692 |
 
-#### Business Cost Comparison
+- Test PR-AUC: 0.331291
+- Test ROC-AUC: 0.808783
+- Dummy baseline cost per 1000: INR 7876.25
+- Savings per 1000 versus default threshold: INR 2069.40
+- Savings versus default threshold: 28.4974%
+- Savings versus dummy baseline: 34.0764%
 
-- Selected threshold test cost: INR 5154.68 per 1000 orders
-- Default threshold test cost: INR 7261.71 per 1000 orders
-- Test cost difference: INR 2107.02 per 1000 orders
+#### Limitations
 
-#### Leakage Controls
-
-- Threshold selected using out-of-fold training probabilities only.
-- Test set was not used to select the threshold.
-- Model fitted on the complete training set before test evaluation.
-- Fixed selected threshold applied to test predictions.
-
-#### Saved Threshold
-
-- File: `models/cancel_threshold.json`
+- Costs are project assumptions, not observed financial losses.
+- The test set has been examined in earlier experiments.
+- Results are audit re-evaluations, not pristine holdout estimates.
+- OOF threshold-selection cost is not an independent estimate.
+- The production model and threshold remain unchanged pending final serialization.
 
 ---
 
-## 8. SHAP Explainability
+## Task 15 - SHAP Explainability
 
 Source report: `partB_cancel_shap_explanation.md`
 
 ### Task 15 — SHAP Explanation for Cancellation Risk
 #### Model and evaluation
 - Model: XGBoost binary tree classifier
+- This is a separate XGBoost explainability experiment, not an explanation of the selected Logistic Regression model.
+- Shared preprocessing fitted on cleaned training data only.
+- Test results are audit re-evaluations.
 - Explainer: SHAP TreeExplainer
 - Positive class: cancelled = 1
 - Test rows: 2392
-- Test PR-AUC: 0.3222
+- Test PR-AUC: 0.3077
 - XGBoost raw output is the log-odds margin (predict with output_margin=True), not probability.
 #### Global feature importance — top five
 | Rank | Feature | Mean absolute SHAP value |
 |---:|---|---:|
-| 1 | numeric__distance_km | 0.576522 |
-| 2 | numeric__order_value_inr | 0.569774 |
-| 3 | numeric__rider_load | 0.519991 |
-| 4 | categorical__payment_mode_cod | 0.418400 |
-| 5 | categorical__promo_used_0 | 0.267357 |
+| 1 | numeric__distance_km | 0.578091 |
+| 2 | numeric__order_value_inr | 0.555222 |
+| 3 | numeric__rider_load | 0.518560 |
+| 4 | categorical__payment_mode_cod | 0.418814 |
+| 5 | numeric__promo_used | 0.273346 |
 
 #### Three individual test-order explanations
 ##### Highest predicted risk
-- Test row index: 1222
+- Test row index: 92
 - Actual cancellation label: 1
-- Predicted cancellation probability: 0.9508
-- Base value (log-odds): 0.084339
-- Raw model output (log-odds margin): 2.961221
-- Sum of SHAP values: 2.876883
-- Base + SHAP sum: 2.961222
-- Absolute difference: 0.0000009835
+- Predicted cancellation probability: 0.9596
+- Base value (log-odds): 0.083216
+- Raw model output (log-odds margin): 3.166789
+- Sum of SHAP values: 3.083574
+- Base + SHAP sum: 3.166790
+- Absolute difference: 0.0000005662
 - Additivity assertion: PASSED (tolerance 1e-4)
 
 Top three feature contributions:
 | Feature | SHAP contribution | Direction |
 |---|---:|---|
-| numeric__rider_load | +1.189508 | Raises cancellation log-odds |
-| categorical__payment_mode_cod | +0.861810 | Raises cancellation log-odds |
-| numeric__order_value_inr | +0.747216 | Raises cancellation log-odds |
+| numeric__distance_km | +1.094278 | Raises cancellation log-odds |
+| categorical__weather_heavy_rain | +0.926908 | Raises cancellation log-odds |
+| numeric__rider_load | +0.866511 | Raises cancellation log-odds |
 
-**Operations interpretation:** Operationally, numeric__rider_load, categorical__payment_mode_cod, numeric__order_value_inr push this order toward cancellation risk, and the model estimates a probability of 95.1%.
+**Operations interpretation:** Operationally, numeric__distance_km, categorical__weather_heavy_rain, numeric__rider_load push this order toward cancellation risk, and the model estimates a probability of 96.0%.
 
 ##### Near median predicted risk
-- Test row index: 921
+- Test row index: 339
 - Actual cancellation label: 0
-- Predicted cancellation probability: 0.2257
-- Base value (log-odds): 0.084339
-- Raw model output (log-odds margin): -1.232854
-- Sum of SHAP values: -1.317193
-- Base + SHAP sum: -1.232854
-- Absolute difference: 0.0000000298
+- Predicted cancellation probability: 0.2284
+- Base value (log-odds): 0.083216
+- Raw model output (log-odds margin): -1.217388
+- Sum of SHAP values: -1.300604
+- Base + SHAP sum: -1.217388
+- Absolute difference: 0.0000000894
 - Additivity assertion: PASSED (tolerance 1e-4)
 
 Top three feature contributions:
 | Feature | SHAP contribution | Direction |
 |---|---:|---|
-| numeric__prep_time_min | -0.413652 | Lowers cancellation log-odds |
-| categorical__payment_mode_cod | -0.312290 | Lowers cancellation log-odds |
-| numeric__order_value_inr | -0.293043 | Lowers cancellation log-odds |
+| numeric__distance_km | -0.661821 | Lowers cancellation log-odds |
+| numeric__prep_time_min | -0.568638 | Lowers cancellation log-odds |
+| numeric__rider_load | +0.479342 | Raises cancellation log-odds |
 
-**Operations interpretation:** Operationally, numeric__prep_time_min, categorical__payment_mode_cod, numeric__order_value_inr reduce this order's cancellation risk, with the model estimating a probability of 22.6%.
+**Operations interpretation:** Operationally, this order's risk is pushed up by numeric__rider_load, while numeric__distance_km, numeric__prep_time_min push the risk down; the model estimates a cancellation probability of 22.8%.
 
 ##### Lowest predicted risk
 - Test row index: 1063
 - Actual cancellation label: 0
-- Predicted cancellation probability: 0.0039
-- Base value (log-odds): 0.084339
-- Raw model output (log-odds margin): -5.538686
-- Sum of SHAP values: -5.623026
-- Base + SHAP sum: -5.538687
-- Absolute difference: 0.0000014007
+- Predicted cancellation probability: 0.0032
+- Base value (log-odds): 0.083216
+- Raw model output (log-odds margin): -5.746153
+- Sum of SHAP values: -5.829369
+- Base + SHAP sum: -5.746154
+- Absolute difference: 0.0000006258
 - Additivity assertion: PASSED (tolerance 1e-4)
 
 Top three feature contributions:
 | Feature | SHAP contribution | Direction |
 |---|---:|---|
-| numeric__distance_km | -1.830290 | Lowers cancellation log-odds |
-| numeric__rider_load | -1.384252 | Lowers cancellation log-odds |
-| numeric__order_value_inr | -1.205748 | Lowers cancellation log-odds |
+| numeric__distance_km | -1.886779 | Lowers cancellation log-odds |
+| numeric__rider_load | -1.463900 | Lowers cancellation log-odds |
+| numeric__order_value_inr | -1.120398 | Lowers cancellation log-odds |
 
-**Operations interpretation:** Operationally, numeric__distance_km, numeric__rider_load, numeric__order_value_inr reduce this order's cancellation risk, with the model estimating a probability of 0.4%.
+**Operations interpretation:** Operationally, numeric__distance_km, numeric__rider_load, numeric__order_value_inr reduce this order's cancellation risk, with the model estimating a probability of 0.3%.
+
+---
+
+## Task 16 - Final Pipeline and Artifact Verification
+
+Source report: `partB_cancel_pipeline_verification.md`
+
+### Final Cancellation Pipeline Verification
+
+#### Model and preprocessing
+
+- Selected classifier: Default Logistic Regression.
+- Selection criterion: training CV average precision.
+- Mean CV PR-AUC: 0.274547
+- First step: FunctionTransformer(src.features.build_features).
+- Restaurant frequency counts stored in kw_args.
+- Counts use training data only and no target values.
+- Nine approved inputs retained by ColumnTransformer.
+- Additional engineered features are not used by this classifier.
+- Median/mode imputation and scaling fitted on training only.
+- Drop-first one-hot encoding.
+- Encoded features: 34
+- Design matrix rank: 35/35
+- Reference pipeline prediction equivalence: PASSED.
+
+#### Test results
+
+- Threshold: 0.10
+- TN: 1895, FP: 340, FN: 61, TP: 96
+- PR-AUC: 0.331291
+- ROC-AUC: 0.808783
+- Cost per 1000 orders: INR 5192.31
+- Results are audit re-evaluations.
+
+#### Five example predictions
+
+|      order_id |   actual |   probability |   flagged |
+|--------------:|---------:|--------------:|----------:|
+| 100376.000000 | 0.000000 |      0.016224 |  0.000000 |
+| 105045.000000 | 0.000000 |      0.264870 |  1.000000 |
+| 105272.000000 | 0.000000 |      0.011280 |  0.000000 |
+| 104708.000000 | 0.000000 |      0.008522 |  0.000000 |
+| 101619.000000 | 1.000000 |      0.514613 |  1.000000 |
+
+#### Saved artifacts
+
+- models/cancel_pipeline.joblib
+- models/cancel_threshold.json
+- Model size: 3488 bytes
+- Model SHA-256: 14c1a482ae52532801bcb0a4bd7211451761a391e509ec4016be059c52ebe601
+- Training SHA-256: 36d96ffe54cd047906ccdbb84b6eac932f3fd67033a5465f75761f3c2a9b60ef
+- Test SHA-256: 1f948266327a5df7b49d728e8ac5362a1060faf2b267970306dc2e7e5cd77c32
+- Threshold metadata contains the matching model hash.
+- Serialization and prediction equality checks: PASSED.
+- Never load a joblib artifact from an untrusted source.
+- Independent fresh-process loading verification follows.
+
+---
+
+## Independent artifact verification
+
+
+
+- Saved model loaded successfully from the repository root.
+
+- Saved model loaded successfully from a different working directory.
+
+- Both runs reproduced the same test metrics and predictions.
+
+- Training script was not imported during loading.
+
+- Artifact hashes and modification times remained unchanged.
+
+- The model and threshold metadata refer to the same classifier.
+
+
+
+Verification command:
+
+
+
+```powershell
+
+python scripts/test_load_cancel_pipeline.py
+
+```
+
+
+
+## Limitations and deployment considerations
+
+
+
+- Cancellation is a rare event; accuracy alone is misleading.
+
+- Preparation time and rider load must be available at prediction time.
+
+- The synthetic dataset does not establish real production availability.
+
+- SHAP importance does not establish causal relationships.
+
+- The test set was previously evaluated during earlier experiments.
+
+- Fresh-environment compatibility and API integration remain to be verified.
+
+- Never load joblib artifacts from untrusted sources.

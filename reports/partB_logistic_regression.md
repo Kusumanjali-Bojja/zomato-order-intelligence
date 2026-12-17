@@ -1,83 +1,79 @@
-# Part B — Logistic Regression Cancellation Classification
+# Part B - Logistic Regression Cancellation Classification
 
-## Dataset
+## Dataset and methodology
+
 - Training rows: 9568
-- Testing rows: 2392
-- Features: 9
+- Test rows: 2392
 - Target: cancelled
-- Threshold: 0.5
+- Approved features: 9
+- Classification threshold: 0.50
+- Source: cleaned train.csv and test.csv
+- Median/mode imputation fitted on training only.
+- Numeric features standardized.
+- One-hot encoding uses drop-first.
+- Full design matrix rank verified.
+- Test data used for evaluation only.
+- Preparation time and rider load are assumed available at prediction time.
+
+## Model comparison
+
+| Model                        |   TN |   FP |   FN |   TP |   Accuracy |   Precision |   Recall |       F1 |   PR-AUC |   ROC-AUC |   Cost per 1000 |
+|:-----------------------------|-----:|-----:|-----:|-----:|-----------:|------------:|---------:|---------:|---------:|----------:|----------------:|
+| Default Logistic Regression  | 2229 |    6 |  144 |   13 |   0.937291 |    0.684211 | 0.082803 | 0.147727 | 0.331291 |  0.808783 |     7261.705686 |
+| Balanced Logistic Regression | 1646 |  589 |   45 |  112 |   0.734950 |    0.159772 | 0.713376 | 0.261072 | 0.326799 |  0.808498 |     5951.086957 |
 
 ## Default Logistic Regression
 
-### Confusion Matrix
-Rows = actual classes; columns = predicted classes.
+Confusion matrix: rows actual, columns predicted.
 
 ```text
-[[2232    3]
- [ 147   10]]
+[[2229    6]
+ [ 144   13]]
 ```
 
-- Accuracy: 0.9373
-- Precision: 0.7692
-- Recall: 0.0637
-- F1: 0.1176
+### Manual metric verification
 
-## Balanced Class-Weight Logistic Regression
+- Accuracy: (2229 + 13) / 2392 = 0.937291
+- Precision: 13 / (13 + 6) = 0.684211
+- Recall: 13 / (13 + 144) = 0.082803
+- F1: (2 x 13) / (2 x 13 + 6 + 144) = 0.147727
+- All manual metric assertions: PASSED
 
-### Confusion Matrix
-```text
-[[1638  597]
- [  43  114]]
-```
+## Balanced Logistic Regression
 
-- Accuracy: 0.7324
-- Precision: 0.1603
-- Recall: 0.7261
-- F1: 0.2627
-
-## Manual Metric Verification
-
-Both models' precision, recall and F1 were calculated
-directly from confusion-matrix cells and compared with
-scikit-learn metric functions.
-
-## Five Test Order Predictions
-
-For each order, the predicted class is determined by
-whether the cancellation probability is at least 0.5.
-
-## Conclusion
-
-Class weighting is used to give greater importance to
-the minority cancellation class. Performance is compared
-using accuracy, precision, recall and F1.
-
-
-## Manual Metric Verification Details
-
-### Default Model
-- Manual Precision: 0.7692
-- Manual Recall: 0.0637
-- Manual F1: 0.1176
-- Library and manual metrics matched: PASS
-
-### Balanced Model
-- Manual Precision: 0.1603
-- Manual Recall: 0.7261
-- Manual F1: 0.2627
-- Library and manual metrics matched: PASS
-
-## Five Test Order Predictions
+Confusion matrix: rows actual, columns predicted.
 
 ```text
- order_id  actual_class  predicted_class  cancellation_probability
-   100376             0                0                  0.021290
-   105045             0                0                  0.232718
-   105272             0                0                  0.015089
-   104708             0                0                  0.007589
-   101619             1                0                  0.455535
+[[1646  589]
+ [  45  112]]
 ```
 
-The predicted class is based on the 0.5 probability threshold.
-A probability below 0.5 results in class 0, while a probability
-of 0.5 or greater results in class 1.
+### Manual metric verification
+
+- Accuracy: (1646 + 112) / 2392 = 0.734950
+- Precision: 112 / (112 + 589) = 0.159772
+- Recall: 112 / (112 + 45) = 0.713376
+- F1: (2 x 112) / (2 x 112 + 589 + 45) = 0.261072
+- All manual metric assertions: PASSED
+
+## Five test order predictions
+
+|      order_id |   actual |   default_probability |   default_prediction |   balanced_probability |   balanced_prediction |
+|--------------:|---------:|----------------------:|---------------------:|-----------------------:|----------------------:|
+| 100376.000000 | 0.000000 |              0.016224 |             0.000000 |               0.193504 |              0.000000 |
+| 105045.000000 | 0.000000 |              0.264870 |             0.000000 |               0.833168 |              1.000000 |
+| 105272.000000 | 0.000000 |              0.011280 |             0.000000 |               0.144087 |              0.000000 |
+| 104708.000000 | 0.000000 |              0.008522 |             0.000000 |               0.114974 |              0.000000 |
+| 101619.000000 | 1.000000 |              0.514613 |             1.000000 |               0.935116 |              1.000000 |
+
+## Interpretation
+
+- Default recall: 0.082803
+- Balanced recall: 0.713376
+- Default false negatives: 144
+- Balanced false negatives: 45
+- Class weighting increases the importance of cancellation cases.
+- Accuracy alone is insufficient for this imbalanced problem.
+- Business cost uses INR 120 per FN and INR 15 per FP.
+- Final model selection will use training cross-validation.
+- These results are audit re-evaluations of a previously examined test set.

@@ -1,0 +1,283 @@
+{
+  "selection_criterion": "mean_cv_average_precision",
+  "selected_model": "Logistic Regression - Default",
+  "selected_mean_pr_auc": 0.274546875588337,
+  "near_tie": true,
+  "cv_splits": 5,
+  "random_state": 42,
+  "test_accessed": false,
+  "summary": [
+    {
+      "Model": "Logistic Regression - Default",
+      "Mean Precision": 0.5458441558441558,
+      "Mean Recall": 0.05751111111111111,
+      "Mean F1": 0.1035756384750212,
+      "Mean PR-AUC": 0.274546875588337,
+      "Mean ROC-AUC": 0.7874276758157484,
+      "PR-AUC SD": 0.03731550072855456
+    },
+    {
+      "Model": "Logistic Regression - Balanced",
+      "Mean Precision": 0.15932569074361747,
+      "Mean Recall": 0.7125079365079365,
+      "Mean F1": 0.2603360104583949,
+      "Mean PR-AUC": 0.27032539633845803,
+      "Mean ROC-AUC": 0.7853527396818291,
+      "PR-AUC SD": 0.038215637878991786
+    },
+    {
+      "Model": "Logistic Regression - SMOTE",
+      "Mean Precision": 0.15381162438408175,
+      "Mean Recall": 0.6933714285714286,
+      "Mean F1": 0.25171144181343813,
+      "Mean PR-AUC": 0.2691421115314413,
+      "Mean ROC-AUC": 0.7825528764979472,
+      "PR-AUC SD": 0.040436804266598604
+    },
+    {
+      "Model": "Random Forest - Balanced",
+      "Mean Precision": 0.35807768531553696,
+      "Mean Recall": 0.13583492063492061,
+      "Mean F1": 0.19667459552349417,
+      "Mean PR-AUC": 0.21837055230334287,
+      "Mean ROC-AUC": 0.7588499074166869,
+      "PR-AUC SD": 0.029287531516110684
+    },
+    {
+      "Model": "XGBoost - Weighted",
+      "Mean Precision": 0.22961723828301261,
+      "Mean Recall": 0.24286984126984126,
+      "Mean F1": 0.2347201451621878,
+      "Mean PR-AUC": 0.1906786536270227,
+      "Mean ROC-AUC": 0.7042329780556498,
+      "PR-AUC SD": 0.032814267558696895
+    }
+  ],
+  "fold_results": [
+    {
+      "Fold": 1,
+      "Model": "Logistic Regression - Default",
+      "Precision": 0.6363636363636364,
+      "Recall": 0.056,
+      "F1": 0.10294117647058823,
+      "PR-AUC": 0.3172893231850818,
+      "ROC-AUC": 0.8231727221911682
+    },
+    {
+      "Fold": 1,
+      "Model": "Logistic Regression - Balanced",
+      "Precision": 0.16974789915966387,
+      "Recall": 0.808,
+      "F1": 0.28055555555555556,
+      "PR-AUC": 0.311335540811756,
+      "ROC-AUC": 0.8206864169927335
+    },
+    {
+      "Fold": 1,
+      "Model": "Logistic Regression - SMOTE",
+      "Precision": 0.16470588235294117,
+      "Recall": 0.784,
+      "F1": 0.2722222222222222,
+      "PR-AUC": 0.3046739763640261,
+      "ROC-AUC": 0.81624147568474
+    },
+    {
+      "Fold": 1,
+      "Model": "Random Forest - Balanced",
+      "Precision": 0.37254901960784315,
+      "Recall": 0.152,
+      "F1": 0.2159090909090909,
+      "PR-AUC": 0.2526310385661563,
+      "ROC-AUC": 0.7825041922861935
+    },
+    {
+      "Fold": 1,
+      "Model": "XGBoost - Weighted",
+      "Precision": 0.2422360248447205,
+      "Recall": 0.312,
+      "F1": 0.2727272727272727,
+      "PR-AUC": 0.23073130822449073,
+      "ROC-AUC": 0.7456187814421464
+    },
+    {
+      "Fold": 2,
+      "Model": "Logistic Regression - Default",
+      "Precision": 0.6428571428571429,
+      "Recall": 0.072,
+      "F1": 0.12949640287769784,
+      "PR-AUC": 0.30285915285074927,
+      "ROC-AUC": 0.7974689770821688
+    },
+    {
+      "Fold": 2,
+      "Model": "Logistic Regression - Balanced",
+      "Precision": 0.15051903114186851,
+      "Recall": 0.696,
+      "F1": 0.24751066856330015,
+      "PR-AUC": 0.30137814984659017,
+      "ROC-AUC": 0.7931224147568474
+    },
+    {
+      "Fold": 2,
+      "Model": "Logistic Regression - SMOTE",
+      "Precision": 0.14726027397260275,
+      "Recall": 0.688,
+      "F1": 0.24259520451339917,
+      "PR-AUC": 0.3115784934868921,
+      "ROC-AUC": 0.7913918390162101
+    },
+    {
+      "Fold": 2,
+      "Model": "Random Forest - Balanced",
+      "Precision": 0.4423076923076923,
+      "Recall": 0.184,
+      "F1": 0.2598870056497175,
+      "PR-AUC": 0.24155760887092073,
+      "ROC-AUC": 0.7560536612632757
+    },
+    {
+      "Fold": 2,
+      "Model": "XGBoost - Weighted",
+      "Precision": 0.23076923076923078,
+      "Recall": 0.264,
+      "F1": 0.2462686567164179,
+      "PR-AUC": 0.20702694407060176,
+      "ROC-AUC": 0.7125097820011179
+    },
+    {
+      "Fold": 3,
+      "Model": "Logistic Regression - Default",
+      "Precision": 0.5,
+      "Recall": 0.05555555555555555,
+      "F1": 0.1,
+      "PR-AUC": 0.24558621605461187,
+      "ROC-AUC": 0.7678926529597672
+    },
+    {
+      "Fold": 3,
+      "Model": "Logistic Regression - Balanced",
+      "Precision": 0.15467625899280577,
+      "Recall": 0.6825396825396826,
+      "F1": 0.25219941348973607,
+      "PR-AUC": 0.23281372649234958,
+      "ROC-AUC": 0.7665477078228757
+    },
+    {
+      "Fold": 3,
+      "Model": "Logistic Regression - SMOTE",
+      "Precision": 0.1480804387568556,
+      "Recall": 0.6428571428571429,
+      "F1": 0.24071322436849926,
+      "PR-AUC": 0.22764704653112053,
+      "ROC-AUC": 0.7596232378111571
+    },
+    {
+      "Fold": 3,
+      "Model": "Random Forest - Balanced",
+      "Precision": 0.30952380952380953,
+      "Recall": 0.10317460317460317,
+      "F1": 0.15476190476190477,
+      "PR-AUC": 0.20922184016401235,
+      "ROC-AUC": 0.7622532047867618
+    },
+    {
+      "Fold": 3,
+      "Model": "XGBoost - Weighted",
+      "Precision": 0.2222222222222222,
+      "Recall": 0.20634920634920634,
+      "F1": 0.2139917695473251,
+      "PR-AUC": 0.15027170210048682,
+      "ROC-AUC": 0.6668797272824118
+    },
+    {
+      "Fold": 4,
+      "Model": "Logistic Regression - Default",
+      "Precision": 0.6,
+      "Recall": 0.048,
+      "F1": 0.08888888888888889,
+      "PR-AUC": 0.27816367818808196,
+      "ROC-AUC": 0.78096644295302
+    },
+    {
+      "Fold": 4,
+      "Model": "Logistic Regression - Balanced",
+      "Precision": 0.16475095785440613,
+      "Recall": 0.688,
+      "F1": 0.26584234930448225,
+      "PR-AUC": 0.2774589547922325,
+      "ROC-AUC": 0.7789261744966443
+    },
+    {
+      "Fold": 4,
+      "Model": "Logistic Regression - SMOTE",
+      "Precision": 0.15613382899628253,
+      "Recall": 0.672,
+      "F1": 0.25339366515837103,
+      "PR-AUC": 0.2742528300220735,
+      "ROC-AUC": 0.7781610738255033
+    },
+    {
+      "Fold": 4,
+      "Model": "Random Forest - Balanced",
+      "Precision": 0.3181818181818182,
+      "Recall": 0.112,
+      "F1": 0.16568047337278108,
+      "PR-AUC": 0.20954318057356439,
+      "ROC-AUC": 0.7532908277404922
+    },
+    {
+      "Fold": 4,
+      "Model": "XGBoost - Weighted",
+      "Precision": 0.2616822429906542,
+      "Recall": 0.224,
+      "F1": 0.2413793103448276,
+      "PR-AUC": 0.20105279231350545,
+      "ROC-AUC": 0.7026845637583893
+    },
+    {
+      "Fold": 5,
+      "Model": "Logistic Regression - Default",
+      "Precision": 0.35,
+      "Recall": 0.056,
+      "F1": 0.09655172413793103,
+      "PR-AUC": 0.22883600766316,
+      "ROC-AUC": 0.7676375838926175
+    },
+    {
+      "Fold": 5,
+      "Model": "Logistic Regression - Balanced",
+      "Precision": 0.15693430656934307,
+      "Recall": 0.688,
+      "F1": 0.2555720653789004,
+      "PR-AUC": 0.22864060974936196,
+      "ROC-AUC": 0.7674809843400446
+    },
+    {
+      "Fold": 5,
+      "Model": "Logistic Regression - SMOTE",
+      "Precision": 0.1528776978417266,
+      "Recall": 0.68,
+      "F1": 0.24963289280469897,
+      "PR-AUC": 0.22755821125309425,
+      "ROC-AUC": 0.7673467561521252
+    },
+    {
+      "Fold": 5,
+      "Model": "Random Forest - Balanced",
+      "Precision": 0.34782608695652173,
+      "Recall": 0.128,
+      "F1": 0.1871345029239766,
+      "PR-AUC": 0.1788990933420605,
+      "ROC-AUC": 0.7401476510067113
+    },
+    {
+      "Fold": 5,
+      "Model": "XGBoost - Weighted",
+      "Precision": 0.19117647058823528,
+      "Recall": 0.208,
+      "F1": 0.19923371647509577,
+      "PR-AUC": 0.16431052142602867,
+      "ROC-AUC": 0.6934720357941834
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 
 from pathlib import Path
+import sys
 import json
 
 import numpy as np
@@ -21,30 +22,21 @@ from xgboost import XGBClassifier
 
 ROOT = Path(__file__).resolve().parents[1]
 
-TRAIN_PATH = ROOT / "data" / "train_imputed.csv"
-TEST_PATH = ROOT / "data" / "test_imputed.csv"
+sys.path.insert(0, str(ROOT))
+
+from src.cancel_features import (
+    TARGET,
+    FEATURES,
+)
+
+from src.cancel_preprocessing import (
+    make_cancel_preprocessor,
+)
+
+
+TRAIN_PATH = ROOT / "data" / "train.csv"
+TEST_PATH = ROOT / "data" / "test.csv"
 REPORT_PATH = ROOT / "reports" / "partB_cancel_shap_explanation.md"
-
-TARGET = "cancelled"
-
-# Approved leak-free features from the cancellation-risk audit
-NUMERIC_FEATURES = [
-    "order_value_inr",
-    "distance_km",
-    "prep_time_min",
-    "rider_load",
-]
-
-CATEGORICAL_FEATURES = [
-    "city",
-    "items",
-    "weather",
-    "payment_mode",
-    "promo_used",
-]
-
-FEATURES = NUMERIC_FEATURES + CATEGORICAL_FEATURES
-
 
 # ============================================================
 # 1. LOAD DATA AND VERIFY FEATURES
@@ -77,19 +69,9 @@ print("Test cancellation rate:", round(y_test.mean(), 4))
 # 2. PREPROCESSING — FULL ONE-HOT ENCODING FOR TREE MODEL
 # ============================================================
 
-numeric_pipeline = Pipeline([
-    ("imputer", SimpleImputer(strategy="median")),
-])
-
-categorical_pipeline = Pipeline([
-    ("imputer", SimpleImputer(strategy="most_frequent")),
-    ("onehot", OneHotEncoder(handle_unknown="ignore")),
-])
-
-preprocessor = ColumnTransformer([
-    ("numeric", numeric_pipeline, NUMERIC_FEATURES),
-    ("categorical", categorical_pipeline, CATEGORICAL_FEATURES),
-])
+preprocessor = make_cancel_preprocessor(
+    linear=False
+)
 
 X_train_transformed = preprocessor.fit_transform(X_train)
 X_test_transformed = preprocessor.transform(X_test)
@@ -103,6 +85,14 @@ if hasattr(X_train_transformed, "toarray"):
 
 X_train_transformed = np.asarray(X_train_transformed)
 X_test_transformed = np.asarray(X_test_transformed)
+
+assert np.isfinite(X_train_transformed).all()
+assert np.isfinite(X_test_transformed).all()
+
+print("Training encoded shape:", X_train_transformed.shape)
+print("Test encoded shape:", X_test_transformed.shape)
+print("Missing-value verification: PASSED")
+
 
 
 # ============================================================
@@ -209,6 +199,20 @@ report_lines = []
 report_lines.append("# Task 15 — SHAP Explanation for Cancellation Risk\n")
 report_lines.append("## Model and evaluation\n")
 report_lines.append("- Model: XGBoost binary tree classifier\n")
+
+report_lines.append(
+    "- This is a separate XGBoost explainability experiment, "
+    "not an explanation of the selected Logistic Regression model.\n"
+)
+
+report_lines.append(
+    "- Shared preprocessing fitted on cleaned training data only.\n"
+)
+
+report_lines.append(
+    "- Test results are audit re-evaluations.\n"
+)
+
 report_lines.append("- Explainer: SHAP TreeExplainer\n")
 report_lines.append("- Positive class: cancelled = 1\n")
 report_lines.append(f"- Test rows: {len(X_test)}\n")

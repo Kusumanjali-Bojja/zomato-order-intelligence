@@ -1,0 +1,74 @@
+{
+  "model": "LogisticRegression",
+  "model_parameters": {
+    "max_iter": 2000
+  },
+  "selection_method": "5-fold out-of-fold business cost minimization",
+  "threshold": 0.1,
+  "false_negative_cost_inr": 120,
+  "false_positive_cost_inr": 15,
+  "oof_cost_inr_per_1000_orders": 5628.135451505017,
+  "threshold_range": [
+    0.05,
+    0.95
+  ],
+  "threshold_step": 0.01,
+  "cv_splits": 5,
+  "cv_shuffle": true,
+  "cv_random_state": 42,
+  "train_sha256": "36d96ffe54cd047906ccdbb84b6eac932f3fd67033a5465f75761f3c2a9b60ef",
+  "test_sha256": "1f948266327a5df7b49d728e8ac5362a1060faf2b267970306dc2e7e5cd77c32",
+  "selected_oof": {
+    "Threshold": 0.1,
+    "TN": 7544,
+    "FP": 1398,
+    "FN": 274,
+    "TP": 352,
+    "Precision": 0.20114285714285715,
+    "Recall": 0.5623003194888179,
+    "F1": 0.2962962962962963,
+    "Total Cost INR": 53850,
+    "Cost per 1000": 5628.135451505017
+  },
+  "default_oof": {
+    "Threshold": 0.5,
+    "TN": 8909,
+    "FP": 33,
+    "FN": 590,
+    "TP": 36,
+    "Precision": 0.5217391304347826,
+    "Recall": 0.05750798722044728,
+    "F1": 0.10359712230215827,
+    "Total Cost INR": 71295,
+    "Cost per 1000": 7451.400501672241
+  },
+  "selected_test": {
+    "Threshold": 0.1,
+    "TN": 1895,
+    "FP": 340,
+    "FN": 61,
+    "TP": 96,
+    "Precision": 0.22018348623853212,
+    "Recall": 0.6114649681528662,
+    "F1": 0.32377740303541314,
+    "Total Cost INR": 12420,
+    "Cost per 1000": 5192.307692307692
+  },
+  "default_test": {
+    "Threshold": 0.5,
+    "TN": 2229,
+    "FP": 6,
+    "FN": 144,
+    "TP": 13,
+    "Precision": 0.6842105263157895,
+    "Recall": 0.08280254777070063,
+    "F1": 0.14772727272727273,
+    "Total Cost INR": 17370,
+    "Cost per 1000": 7261.705685618729
+  },
+  "test_pr_auc": 0.33129123549285955,
+  "test_roc_auc": 0.8087832542498469,
+  "dummy_cost_per_1000": 7876.254180602006,
+  "savings_percent": 28.497409326424872,
+  "baseline_savings_percent": 34.07643312101911
+}

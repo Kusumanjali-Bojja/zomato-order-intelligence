@@ -3,13 +3,17 @@
 
 ## Dataset
 
-- Training dataset: `data/train_imputed.csv`
-- Test dataset: `data/test_imputed.csv`
+- Training dataset: `data/train.csv`
+- Test dataset: `data/test.csv`
 - Training rows: 9568
 - Test rows: 2392
 - Target: `cancelled`
 - Metric: Average Precision (PR-AUC)
 - Preprocessing was fitted only on training data.
+- Median/mode imputation uses training statistics.
+- Full one-hot encoding is used for tree models.
+- Numeric features are not standardized.
+- Results are audit re-evaluations of a previously examined test set.
 
 ## Unpruned Decision Tree
 

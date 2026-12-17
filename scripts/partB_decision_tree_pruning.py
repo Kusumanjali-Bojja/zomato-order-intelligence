@@ -1,11 +1,10 @@
 
 from pathlib import Path
+import sys
 
 import numpy as np
 import pandas as pd
 
-from sklearn.compose import ColumnTransformer
-from sklearn.preprocessing import OneHotEncoder
 from sklearn.tree import DecisionTreeClassifier, export_text
 from sklearn.metrics import average_precision_score
 
@@ -16,8 +15,21 @@ from sklearn.metrics import average_precision_score
 
 ROOT = Path(__file__).resolve().parents[1]
 
-TRAIN_PATH = ROOT / "data" / "train_imputed.csv"
-TEST_PATH = ROOT / "data" / "test_imputed.csv"
+sys.path.insert(0, str(ROOT))
+
+from src.cancel_features import (
+    TARGET,
+    FEATURES,
+    build_cancel_features,
+)
+
+from src.cancel_preprocessing import (
+    make_cancel_preprocessor,
+)
+
+
+TRAIN_PATH = ROOT / "data" / "train.csv"
+TEST_PATH = ROOT / "data" / "test.csv"
 REPORT_PATH = ROOT / "reports" / "partB_decision_tree_pruning.md"
 
 
@@ -28,30 +40,19 @@ REPORT_PATH = ROOT / "reports" / "partB_decision_tree_pruning.md"
 train_df = pd.read_csv(TRAIN_PATH)
 test_df = pd.read_csv(TEST_PATH)
 
-TARGET = "cancelled"
+X_train = build_cancel_features(train_df)
+y_train = train_df[TARGET].astype(int)
 
-numeric_features = [
-    "order_value_inr",
-    "distance_km",
-    "prep_time_min",
-    "rider_load",
-    "promo_used",
-]
+X_test = build_cancel_features(test_df)
+y_test = test_df[TARGET].astype(int)
 
-categorical_features = [
-    "city",
-    "items",
-    "weather",
-    "payment_mode",
-]
+assert len(X_train) == 9568
+assert len(X_test) == 2392
 
-FEATURES = numeric_features + categorical_features
+assert set(train_df["order_id"]).isdisjoint(
+    test_df["order_id"]
+)
 
-X_train = train_df[FEATURES].copy()
-y_train = train_df[TARGET].copy()
-
-X_test = test_df[FEATURES].copy()
-y_test = test_df[TARGET].copy()
 
 print("=" * 60)
 print("DECISION TREE - INTERPRETABILITY AND PRUNING")
@@ -67,19 +68,8 @@ print("Test cancellation count:", int(y_test.sum()))
 # 3. PREPROCESSING
 # --------------------------------------------------
 
-preprocessor = ColumnTransformer(
-    transformers=[
-        (
-            "numeric",
-            "passthrough",
-            numeric_features,
-        ),
-        (
-            "categorical",
-            OneHotEncoder(handle_unknown="ignore"),
-            categorical_features,
-        ),
-    ]
+preprocessor = make_cancel_preprocessor(
+    linear=False
 )
 
 # Fit preprocessing on training data only.
@@ -89,6 +79,14 @@ X_train_transformed = preprocessor.fit_transform(X_train)
 X_test_transformed = preprocessor.transform(X_test)
 
 feature_names = preprocessor.get_feature_names_out()
+
+assert np.isfinite(X_train_transformed).all()
+assert np.isfinite(X_test_transformed).all()
+
+print("Training encoded shape:", X_train_transformed.shape)
+print("Test encoded shape:", X_test_transformed.shape)
+print("Missing-value verification: PASSED")
+
 
 
 # --------------------------------------------------
@@ -263,13 +261,17 @@ report = f"""
 
 ## Dataset
 
-- Training dataset: `data/train_imputed.csv`
-- Test dataset: `data/test_imputed.csv`
+- Training dataset: `data/train.csv`
+- Test dataset: `data/test.csv`
 - Training rows: {len(X_train)}
 - Test rows: {len(X_test)}
 - Target: `cancelled`
 - Metric: Average Precision (PR-AUC)
 - Preprocessing was fitted only on training data.
+- Median/mode imputation uses training statistics.
+- Full one-hot encoding is used for tree models.
+- Numeric features are not standardized.
+- Results are audit re-evaluations of a previously examined test set.
 
 ## Unpruned Decision Tree
 

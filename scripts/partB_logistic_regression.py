@@ -1,347 +1,325 @@
+﻿"""Cancellation classification using default and balanced logistic regression."""
 
-import pandas as pd
+from pathlib import Path
+import sys
+
 import numpy as np
+import pandas as pd
 
-from sklearn.compose import ColumnTransformer
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
-from sklearn.pipeline import Pipeline
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     confusion_matrix,
+    accuracy_score,
     precision_score,
     recall_score,
     f1_score,
-    accuracy_score
+    average_precision_score,
+    roc_auc_score,
 )
 
-# --------------------------------------------------
-# STEP 1: LOAD TRAINING AND TEST DATA
-# --------------------------------------------------
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
-train_df = pd.read_csv("data/train_imputed.csv")
-test_df = pd.read_csv("data/test_imputed.csv")
+from src.cancel_features import TARGET, FEATURES
+from src.cancel_preprocessing import make_cancel_pipeline
 
-target = "cancelled"
+REPORT_PATH = ROOT / "reports" / "partB_logistic_regression.md"
 
-excluded_features = [
-    "cancelled",
-    "refund_issued",
-    "delivery_time_min",
-    "is_value_outlier",
-    "order_id",
-    "customer_id",
-    "restaurant_id",
-    "order_ts"
-]
 
-feature_columns = [
-    col for col in train_df.columns
-    if col not in excluded_features
-]
+def evaluate_model(name, pipeline, X_test, y_test):
 
-X_train = train_df[feature_columns]
-y_train = train_df[target]
-
-X_test = test_df[feature_columns]
-y_test = test_df[target]
-
-print("Training rows:", len(X_train))
-print("Testing rows:", len(X_test))
-print("Features:", feature_columns)
-
-# --------------------------------------------------
-# STEP 2: PREPROCESS FEATURES
-# --------------------------------------------------
-
-categorical_features = X_train.select_dtypes(
-    include=["object", "str"]
-).columns.tolist()
-
-numeric_features = [
-    col for col in feature_columns
-    if col not in categorical_features
-]
-
-preprocessor = ColumnTransformer(
-    transformers=[
-        (
-            "numeric",
-            StandardScaler(),
-            numeric_features
-        ),
-        (
-            "categorical",
-            OneHotEncoder(handle_unknown="ignore"),
-            categorical_features
-        )
-    ]
-)
-
-# --------------------------------------------------
-# STEP 3: METRIC AND MANUAL VERIFICATION FUNCTION
-# --------------------------------------------------
-
-def evaluate_model(name, model, X_test, y_test):
-
-    y_pred = model.predict(X_test)
-
-    y_prob = model.predict_proba(X_test)[:, 1]
+    probabilities = pipeline.predict_proba(X_test)[:, 1]
+    predictions = pipeline.predict(X_test)
 
     cm = confusion_matrix(
-        y_test,
-        y_pred,
-        labels=[0, 1]
+        y_test, predictions, labels=[0, 1]
     )
 
     tn, fp, fn, tp = cm.ravel()
 
-    # Library metrics
+    accuracy = accuracy_score(y_test, predictions)
+
     precision = precision_score(
-        y_test, y_pred, zero_division=0
+        y_test, predictions, zero_division=0
     )
 
     recall = recall_score(
-        y_test, y_pred, zero_division=0
+        y_test, predictions, zero_division=0
     )
 
     f1 = f1_score(
-        y_test, y_pred, zero_division=0
+        y_test, predictions, zero_division=0
     )
 
-    accuracy = accuracy_score(y_test, y_pred)
+    manual_accuracy = (tn + tp) / cm.sum()
 
-    # Manual metrics from confusion matrix
-    manual_precision = tp / (tp + fp) if (tp + fp) else 0
+    manual_precision = (
+        tp / (tp + fp) if tp + fp else 0
+    )
 
-    manual_recall = tp / (tp + fn) if (tp + fn) else 0
+    manual_recall = (
+        tp / (tp + fn) if tp + fn else 0
+    )
 
     manual_f1 = (
-        2 * manual_precision * manual_recall
-        / (manual_precision + manual_recall)
-        if (manual_precision + manual_recall)
-        else 0
+        2 * tp / (2 * tp + fp + fn)
+        if 2 * tp + fp + fn else 0
     )
+
+    assert np.isclose(accuracy, manual_accuracy)
+    assert np.isclose(precision, manual_precision)
+    assert np.isclose(recall, manual_recall)
+    assert np.isclose(f1, manual_f1)
+
+    assert cm.sum() == len(y_test)
+    assert tp + fn == int(y_test.sum())
+    assert np.isfinite(probabilities).all()
+
+    assert (
+        (probabilities >= 0)
+        & (probabilities <= 1)
+    ).all()
+
+    pr_auc = average_precision_score(
+        y_test, probabilities
+    )
+
+    roc_auc = roc_auc_score(
+        y_test, probabilities
+    )
+
+    cost = (
+        120 * fn + 15 * fp
+    ) / len(y_test) * 1000
 
     print("\n" + "=" * 60)
     print(name)
     print("=" * 60)
 
-    print("\nConfusion Matrix:")
+    print("Confusion matrix:")
     print(cm)
 
-    print("\nConfusion Matrix Cells:")
-    print("TN:", tn)
-    print("FP:", fp)
-    print("FN:", fn)
-    print("TP:", tp)
+    print("TN:", tn, "FP:", fp)
+    print("FN:", fn, "TP:", tp)
 
-    print("\nLibrary Metrics:")
-    print("Accuracy:", round(accuracy, 4))
-    print("Precision:", round(precision, 4))
-    print("Recall:", round(recall, 4))
-    print("F1:", round(f1, 4))
+    print("Accuracy:", round(accuracy, 6))
+    print("Precision:", round(precision, 6))
+    print("Recall:", round(recall, 6))
+    print("F1:", round(f1, 6))
+    print("PR-AUC:", round(pr_auc, 6))
+    print("ROC-AUC:", round(roc_auc, 6))
+    print("Cost per 1000 orders:", round(cost, 2))
 
-    print("\nManual Metrics:")
-    print("Precision:", round(manual_precision, 4))
-    print("Recall:", round(manual_recall, 4))
-    print("F1:", round(manual_f1, 4))
+    print("Manual accuracy:", round(manual_accuracy, 6))
+    print("Manual precision:", round(manual_precision, 6))
+    print("Manual recall:", round(manual_recall, 6))
+    print("Manual F1:", round(manual_f1, 6))
 
-    print("\nManual Verification:")
-    print("Precision matches:", np.isclose(
-        precision, manual_precision
-    ))
-
-    print("Recall matches:", np.isclose(
-        recall, manual_recall
-    ))
-
-    print("F1 matches:", np.isclose(
-        f1, manual_f1
-    ))
+    print("Manual metric assertions: PASSED")
 
     return {
-        "name": name,
+        "Model": name,
+        "TN": int(tn),
+        "FP": int(fp),
+        "FN": int(fn),
+        "TP": int(tp),
+        "Accuracy": accuracy,
+        "Precision": precision,
+        "Recall": recall,
+        "F1": f1,
+        "PR-AUC": pr_auc,
+        "ROC-AUC": roc_auc,
+        "Cost per 1000": cost,
+        "predictions": predictions,
+        "probabilities": probabilities,
         "cm": cm,
-        "accuracy": accuracy,
-        "precision": precision,
-        "recall": recall,
-        "f1": f1,
-        "y_pred": y_pred,
-        "y_prob": y_prob
     }
 
-# --------------------------------------------------
-# STEP 4: LOGISTIC REGRESSION DEFAULT SETTINGS
-# --------------------------------------------------
 
-default_model = Pipeline(
-    steps=[
-        ("preprocessor", preprocessor),
-        ("classifier", LogisticRegression())
-    ]
-)
+def main():
 
-default_model.fit(X_train, y_train)
+    train = pd.read_csv(ROOT / "data" / "train.csv")
+    test = pd.read_csv(ROOT / "data" / "test.csv")
 
-default_results = evaluate_model(
-    "LOGISTIC REGRESSION - DEFAULT SETTINGS",
-    default_model,
-    X_test,
-    y_test
-)
+    X_train = train.drop(columns=[TARGET])
+    y_train = train[TARGET].astype(int)
 
-# --------------------------------------------------
-# STEP 5: SHOW FIVE TEST ORDERS
-# --------------------------------------------------
+    X_test = test.drop(columns=[TARGET])
+    y_test = test[TARGET].astype(int)
 
-print("\nFIVE TEST ORDER PREDICTIONS")
-print("=" * 60)
+    assert len(train) == 9568
+    assert len(test) == 2392
 
-prediction_table = pd.DataFrame({
-    "order_id": test_df["order_id"].head(5),
-    "actual_class": y_test.head(5).values,
-    "predicted_class": default_results["y_pred"][:5],
-    "cancellation_probability": default_results["y_prob"][:5]
-})
+    assert set(train["order_id"]).isdisjoint(
+        test["order_id"]
+    )
 
-print(prediction_table.to_string(index=False))
+    print("Training rows:", len(train))
+    print("Test rows:", len(test))
+    print("Approved features:", FEATURES)
 
-# --------------------------------------------------
-# STEP 6: CLASS-WEIGHTED LOGISTIC REGRESSION
-# --------------------------------------------------
+    models = {
+        "Default Logistic Regression":
+            LogisticRegression(max_iter=2000),
 
-weighted_model = Pipeline(
-    steps=[
-        ("preprocessor", preprocessor),
-        ("classifier", LogisticRegression(class_weight="balanced"))
-    ]
-)
-
-weighted_model.fit(X_train, y_train)
-
-weighted_results = evaluate_model(
-    "LOGISTIC REGRESSION - BALANCED CLASS WEIGHTS",
-    weighted_model,
-    X_test,
-    y_test
-)
-
-# --------------------------------------------------
-# STEP 7: COMPARISON TABLE
-# --------------------------------------------------
-
-comparison = pd.DataFrame([
-    {
-        "Model": default_results["name"],
-        "Accuracy": default_results["accuracy"],
-        "Precision": default_results["precision"],
-        "Recall": default_results["recall"],
-        "F1": default_results["f1"]
-    },
-    {
-        "Model": weighted_results["name"],
-        "Accuracy": weighted_results["accuracy"],
-        "Precision": weighted_results["precision"],
-        "Recall": weighted_results["recall"],
-        "F1": weighted_results["f1"]
+        "Balanced Logistic Regression":
+            LogisticRegression(
+                max_iter=2000,
+                class_weight="balanced",
+            ),
     }
-])
 
-print("\nMODEL COMPARISON")
-print("=" * 60)
-print(comparison.round(4).to_string(index=False))
+    results = []
 
-# --------------------------------------------------
-# STEP 8: SAVE EXPERIMENT REPORT
-# --------------------------------------------------
+    for name, classifier in models.items():
 
-report = f"""# Part B — Logistic Regression Cancellation Classification
+        pipeline = make_cancel_pipeline(
+            classifier,
+            linear=True,
+        )
 
-## Dataset
-- Training rows: {len(X_train)}
-- Testing rows: {len(X_test)}
-- Features: {len(feature_columns)}
-- Target: cancelled
-- Threshold: 0.5
+        pipeline.fit(X_train, y_train)
 
-## Default Logistic Regression
+        selected = pipeline.named_steps[
+            "build_features"
+        ].transform(X_train)
 
-### Confusion Matrix
-Rows = actual classes; columns = predicted classes.
+        encoded = pipeline.named_steps[
+            "preprocessor"
+        ].transform(selected)
 
-```text
-{default_results['cm']}
-```
+        design = np.column_stack([
+            np.ones(len(encoded)),
+            encoded,
+        ])
 
-- Accuracy: {default_results['accuracy']:.4f}
-- Precision: {default_results['precision']:.4f}
-- Recall: {default_results['recall']:.4f}
-- F1: {default_results['f1']:.4f}
+        rank = np.linalg.matrix_rank(design)
 
-## Balanced Class-Weight Logistic Regression
+        assert rank == design.shape[1]
 
-### Confusion Matrix
-```text
-{weighted_results['cm']}
-```
+        print("\nDesign matrix rank:",
+              rank, "/", design.shape[1])
 
-- Accuracy: {weighted_results['accuracy']:.4f}
-- Precision: {weighted_results['precision']:.4f}
-- Recall: {weighted_results['recall']:.4f}
-- F1: {weighted_results['f1']:.4f}
+        results.append(
+            evaluate_model(
+                name,
+                pipeline,
+                X_test,
+                y_test,
+            )
+        )
 
-## Manual Metric Verification
+    columns = [
+        "Model", "TN", "FP", "FN", "TP",
+        "Accuracy", "Precision", "Recall", "F1",
+        "PR-AUC", "ROC-AUC", "Cost per 1000",
+    ]
 
-Both models' precision, recall and F1 were calculated
-directly from confusion-matrix cells and compared with
-scikit-learn metric functions.
+    comparison = pd.DataFrame([
+        {key: result[key] for key in columns}
+        for result in results
+    ])
 
-## Five Test Order Predictions
+    print("\nMODEL COMPARISON")
+    print(comparison.round(4).to_string(index=False))
 
-For each order, the predicted class is determined by
-whether the cancellation probability is at least 0.5.
+    default = results[0]
+    balanced = results[1]
 
-## Conclusion
+    examples = pd.DataFrame({
+        "order_id": test["order_id"].head(5).values,
+        "actual": y_test.head(5).values,
+        "default_probability": default["probabilities"][:5],
+        "default_prediction": default["predictions"][:5],
+        "balanced_probability": balanced["probabilities"][:5],
+        "balanced_prediction": balanced["predictions"][:5],
+    })
 
-Class weighting is used to give greater importance to
-the minority cancellation class. Performance is compared
-using accuracy, precision, recall and F1.
-"""
+    print("\nFIVE TEST ORDER PREDICTIONS")
+    print(examples.round(6).to_string(index=False))
 
-# Add detailed verification and prediction examples to report
+    report = [
+        "# Part B - Logistic Regression Cancellation Classification",
+        "",
+        "## Dataset and methodology",
+        "",
+        "- Training rows: 9568",
+        "- Test rows: 2392",
+        "- Target: cancelled",
+        "- Approved features: 9",
+        "- Classification threshold: 0.50",
+        "- Source: cleaned train.csv and test.csv",
+        "- Median/mode imputation fitted on training only.",
+        "- Numeric features standardized.",
+        "- One-hot encoding uses drop-first.",
+        "- Full design matrix rank verified.",
+        "- Test data used for evaluation only.",
+        "- Preparation time and rider load are assumed available at prediction time.",
+        "",
+        "## Model comparison",
+        "",
+        comparison.to_markdown(
+            index=False, floatfmt=".6f"
+        ),
+        "",
+    ]
 
-report += f"""
+    for result in results:
 
-## Manual Metric Verification Details
+        tn = result["TN"]
+        fp = result["FP"]
+        fn = result["FN"]
+        tp = result["TP"]
 
-### Default Model
-- Manual Precision: {10 / (10 + 3):.4f}
-- Manual Recall: {10 / (10 + 147):.4f}
-- Manual F1: {2 * (10 / 13) * (10 / 157) / ((10 / 13) + (10 / 157)):.4f}
-- Library and manual metrics matched: PASS
+        report.extend([
+            f"## {result['Model']}",
+            "",
+            "Confusion matrix: rows actual, columns predicted.",
+            "",
+            "```text",
+            str(result["cm"]),
+            "```",
+            "",
+            "### Manual metric verification",
+            "",
+            f"- Accuracy: ({tn} + {tp}) / {tn+fp+fn+tp} = {result['Accuracy']:.6f}",
+            f"- Precision: {tp} / ({tp} + {fp}) = {result['Precision']:.6f}",
+            f"- Recall: {tp} / ({tp} + {fn}) = {result['Recall']:.6f}",
+            f"- F1: (2 x {tp}) / (2 x {tp} + {fp} + {fn}) = {result['F1']:.6f}",
+            "- All manual metric assertions: PASSED",
+            "",
+        ])
 
-### Balanced Model
-- Manual Precision: {114 / (114 + 597):.4f}
-- Manual Recall: {114 / (114 + 43):.4f}
-- Manual F1: {2 * (114 / 711) * (114 / 157) / ((114 / 711) + (114 / 157)):.4f}
-- Library and manual metrics matched: PASS
+    report.extend([
+        "## Five test order predictions",
+        "",
+        examples.to_markdown(
+            index=False, floatfmt=".6f"
+        ),
+        "",
+        "## Interpretation",
+        "",
+        f"- Default recall: {default['Recall']:.6f}",
+        f"- Balanced recall: {balanced['Recall']:.6f}",
+        f"- Default false negatives: {default['FN']}",
+        f"- Balanced false negatives: {balanced['FN']}",
+        "- Class weighting increases the importance of cancellation cases.",
+        "- Accuracy alone is insufficient for this imbalanced problem.",
+        "- Business cost uses INR 120 per FN and INR 15 per FP.",
+        "- Final model selection will use training cross-validation.",
+        "- These results are audit re-evaluations of a previously examined test set.",
+        "",
+    ])
 
-## Five Test Order Predictions
+    REPORT_PATH.write_text(
+        "\n".join(report),
+        encoding="utf-8",
+    )
 
-```text
-{prediction_table.to_string(index=False)}
-```
+    print("\nReport saved:", REPORT_PATH)
+    print("ALL LOGISTIC REGRESSION CHECKS: PASSED")
+    print("Final model artifact overwritten: NO")
 
-The predicted class is based on the 0.5 probability threshold.
-A probability below 0.5 results in class 0, while a probability
-of 0.5 or greater results in class 1.
-"""
 
-with open(
-    "reports/partB_logistic_regression.md",
-    "w",
-    encoding="utf-8"
-) as f:
-    f.write(report)
-
-print("\nReport saved to reports/partB_logistic_regression.md")
+if __name__ == "__main__":
+    main()

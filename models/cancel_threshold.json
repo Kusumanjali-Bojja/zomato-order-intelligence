@@ -1,16 +1,37 @@
 {
-    "model": "LogisticRegression",
-    "selection_method": "5-fold out-of-fold business cost minimization",
-    "threshold": 0.1,
-    "false_negative_cost_inr": 120,
-    "false_positive_cost_inr": 15,
-    "oof_cost_inr_per_1000_orders": 5631.270903010034,
-    "threshold_range": [
-        0.05,
-        0.95
-    ],
-    "threshold_step": 0.01,
-    "cv_splits": 5,
-    "cv_shuffle": true,
-    "cv_random_state": 42
+  "model": "LogisticRegression",
+  "model_parameters": {
+    "max_iter": 2000
+  },
+  "selection_method": "5-fold out-of-fold business cost minimization",
+  "threshold": 0.1,
+  "false_negative_cost_inr": 120,
+  "false_positive_cost_inr": 15,
+  "oof_cost_inr_per_1000_orders": 5628.135451505017,
+  "threshold_range": [
+    0.05,
+    0.95
+  ],
+  "threshold_step": 0.01,
+  "cv_splits": 5,
+  "cv_shuffle": true,
+  "cv_random_state": 42,
+  "train_sha256": "36d96ffe54cd047906ccdbb84b6eac932f3fd67033a5465f75761f3c2a9b60ef",
+  "test_sha256": "1f948266327a5df7b49d728e8ac5362a1060faf2b267970306dc2e7e5cd77c32",
+  "model_file": "cancel_pipeline.joblib",
+  "model_sha256": "14c1a482ae52532801bcb0a4bd7211451761a391e509ec4016be059c52ebe601",
+  "feature_function": "src.features.build_features",
+  "approved_features": [
+    "order_value_inr",
+    "distance_km",
+    "prep_time_min",
+    "rider_load",
+    "promo_used",
+    "city",
+    "items",
+    "weather",
+    "payment_mode"
+  ],
+  "encoded_feature_count": 34,
+  "decision_rule": "probability >= threshold"
 }
