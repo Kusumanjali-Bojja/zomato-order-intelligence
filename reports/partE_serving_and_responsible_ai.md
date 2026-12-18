@@ -227,3 +227,107 @@ The support assistant requires a rebuilt Chroma index and available language and
 ### Conclusion
 
 The required packaging artifacts have been prepared, the existing dependency environment has passed its consistency check, and local HTTP deployment has been successfully demonstrated.
+
+## Task E3 — Release Gates
+
+### Objective
+
+Implement automated data-quality, model-quality and output-quality gates that prevent unsuitable models or invalid training data from being released.
+
+### Implementation
+
+Script: `mlops/pipeline_gates.py`
+
+The script loads the existing saved ETA and cancellation pipelines, the raw training and testing datasets, and the saved cancellation decision threshold.
+
+All checks reuse the fitted preprocessing pipelines. No models are retrained during release verification.
+
+The script returns exit code 0 when every gate passes and exit code 1 when a gate fails. Individual checks print their status and supporting reasons.
+
+### Gate 1 — Data Quality
+
+| Check | Expected | Observed | Result |
+|---|---|---|---|
+| Raw dataset columns | 17 | 17 | Pass |
+| Binary cancellation target | 0 and 1 | 0 and 1 | Pass |
+| Minority-class share | At least 5% | 6.5426% | Pass |
+| Constant raw features | None | None | Pass |
+| ETA encoded features | 31 | 31 | Pass |
+| Cancellation encoded features | 34 | 34 | Pass |
+| Missing values after preprocessing | 0 | 0 | Pass |
+| Infinite transformed values | 0 | 0 | Pass |
+| Constant encoded features | None | None | Pass |
+
+All 12 individual data-quality checks passed.
+
+The default 5 percent minority-class threshold is configurable through `--minority-threshold` and may be relaxed for naturally rare events because low prevalence can represent genuine population characteristics rather than defective data.
+
+### Gate 2 — Model Quality
+
+| Metric | Required | Observed | Result |
+|---|---:|---:|---|
+| Baseline ETA RMSE | Reference | 14.749624 | — |
+| Model ETA RMSE | At most 10.324737 | 4.915343 | Pass |
+| ETA RMSE improvement | At least 30% | 66.67% | Pass |
+| Test positive rate | Reference | 0.065635 | — |
+| Cancellation PR-AUC | At least 0.131271 | 0.331291 | Pass |
+| NaN probabilities | 0 | 0 | Pass |
+| Probability range | Finite and within [0, 1] | Valid | Pass |
+
+The ETA baseline uses the training target mean to predict the held-out test dataset. Cancellation PR-AUC is measured using average precision, consistent with Part B.
+
+All four individual model-quality checks passed.
+
+### Gate 3 — Output Quality
+
+| Check | Observed | Result |
+|---|---|---|
+| Cancellation output labels | 0 and 1 | Pass |
+| Minimum ETA prediction | 19.318548 minutes | Pass |
+| Maximum ETA prediction | 139.965425 minutes | Pass |
+
+Cancellation labels are generated using the saved business-cost-optimized threshold of 0.10.
+
+Both individual output-quality checks passed.
+
+### Deliberate Failure Experiment
+
+An in-memory copy of the training dataset was modified by setting every `order_value_inr` value to 500.
+
+The data-quality gate detected three failures:
+
+- Constant raw feature: `order_value_inr`.
+- Constant ETA encoded feature at index 1.
+- Constant cancellation encoded feature at index 0.
+
+The model and output gates remained successful because the saved models and test dataset were unchanged.
+
+| Outcome | Normal run | Deliberate failure |
+|---|---|---|
+| Data-quality gate | Pass | Fail |
+| Model-quality gate | Pass | Pass |
+| Output-quality gate | Pass | Pass |
+| Individual checks passed | 18/18 | 15/18 |
+| Release decision | Approved | Blocked |
+| Process exit code | 0 | 1 |
+
+SHA256 verification confirmed that both original datasets remained unchanged.
+
+### Reproduction Commands
+
+```
+python mlops/pipeline_gates.py
+python mlops/pipeline_gates.py --simulate-failure
+```
+
+The complete execution transcripts and dataset integrity evidence are recorded in `docs/verification_log.md`.
+
+### Limitations
+
+The release gates validate predefined acceptance criteria on the available datasets. Passing these gates does not guarantee production reliability, fairness or robustness under future distribution shifts.
+
+Expected feature counts must be reviewed whenever the approved feature schema changes. The deliberate failure experiment demonstrates constant-feature detection but does not independently exercise every possible failure condition.
+
+### Conclusion
+
+All three release gates were successfully implemented. The normal run approved the saved models, and the deliberate failure run correctly blocked release with a non-zero process exit code.

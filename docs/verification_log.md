@@ -153,3 +153,167 @@ Health endpoint: `http://127.0.0.1:8000/health`
 Local HTTP deployment passed. Dockerfile structure and dependency configuration were inspected. Linux dependency installation, image construction and container execution remain unverified.
 
 The Chroma index is excluded from the build context. Container-based support assistant operation would additionally require rebuilding the index and making the language and embedding models available. Container support endpoint behaviour was not tested.
+## Part E3 — Automated Release Gates
+
+Date: 18 December 2026
+
+### Experiment 1 — Normal Release Check
+
+Command: `python mlops/pipeline_gates.py`
+
+Execution output:
+
+```
+=================================================================
+PART E3 - AUTOMATED RELEASE GATES
+=================================================================
+Training rows: 9568
+Testing rows: 2392
+Cancellation threshold: 0.1
+Minimum minority share: 5.00%
+
+Mode: NORMAL RELEASE CHECK
+
+=================================================================
+GATE 1 - DATA QUALITY
+=================================================================
+[PASS] Raw column count: Actual=17, expected=17
+[PASS] Binary cancellation target: Unique values=[0, 1]
+[PASS] Minority-class share: Actual=6.5426%, minimum=5.00%
+[PASS] Constant raw features: Constant columns=[]
+[PASS] ETA feature count: Actual=31, expected=31, model=31
+[PASS] ETA missing values after preprocessing: Missing values=0
+[PASS] ETA finite features: Infinite values=0
+[PASS] ETA constant encoded features: Constant indices=[]
+[PASS] Cancellation feature count: Actual=34, expected=34, model=34
+[PASS] Cancellation missing values after preprocessing: Missing values=0
+[PASS] Cancellation finite features: Infinite values=0
+[PASS] Cancellation constant encoded features: Constant indices=[]
+
+Gate result: PASS
+
+=================================================================
+GATE 2 - MODEL QUALITY
+=================================================================
+[PASS] ETA RMSE improvement: Baseline RMSE=14.749624, model RMSE=4.915343, improvement=66.67%, required=30%
+[PASS] Cancellation probability NaN check: NaN probabilities=0
+[PASS] Cancellation probability range: All probabilities must be finite and within [0, 1]
+[PASS] Cancellation PR-AUC: Average precision=0.331291, positive rate=0.065635, required=0.131271
+
+Gate result: PASS
+
+=================================================================
+GATE 3 - OUTPUT QUALITY
+=================================================================
+[PASS] Cancellation output labels: Unique labels=[0, 1]
+[PASS] Positive ETA predictions: Minimum ETA=19.318548, maximum ETA=139.965425
+
+Gate result: PASS
+
+=================================================================
+FINAL RELEASE DECISION
+=================================================================
+Data quality: PASS
+Model quality: PASS
+Output quality: PASS
+Release: APPROVED
+Exit code: 0
+```
+
+PowerShell exit status: `$LASTEXITCODE = 0`
+
+Result: All 18 checks passed.
+
+### Experiment 2 — Deliberate Failure
+
+Command: `python mlops/pipeline_gates.py --simulate-failure`
+
+Execution output:
+
+```
+=================================================================
+PART E3 - AUTOMATED RELEASE GATES
+=================================================================
+Training rows: 9568
+Testing rows: 2392
+Cancellation threshold: 0.1
+Minimum minority share: 5.00%
+
+Mode: DELIBERATE FAILURE
+Setting order_value_inr to a constant
+
+=================================================================
+GATE 1 - DATA QUALITY
+=================================================================
+[PASS] Raw column count: Actual=17, expected=17
+[PASS] Binary cancellation target: Unique values=[0, 1]
+[PASS] Minority-class share: Actual=6.5426%, minimum=5.00%
+[FAIL] Constant raw features: Constant columns=['order_value_inr']
+[PASS] ETA feature count: Actual=31, expected=31, model=31
+[PASS] ETA missing values after preprocessing: Missing values=0
+[PASS] ETA finite features: Infinite values=0
+[FAIL] ETA constant encoded features: Constant indices=[1]
+[PASS] Cancellation feature count: Actual=34, expected=34, model=34
+[PASS] Cancellation missing values after preprocessing: Missing values=0
+[PASS] Cancellation finite features: Infinite values=0
+[FAIL] Cancellation constant encoded features: Constant indices=[0]
+
+Gate result: FAIL
+
+=================================================================
+GATE 2 - MODEL QUALITY
+=================================================================
+[PASS] ETA RMSE improvement: Baseline RMSE=14.749624, model RMSE=4.915343, improvement=66.67%, required=30%
+[PASS] Cancellation probability NaN check: NaN probabilities=0
+[PASS] Cancellation probability range: All probabilities must be finite and within [0, 1]
+[PASS] Cancellation PR-AUC: Average precision=0.331291, positive rate=0.065635, required=0.131271
+
+Gate result: PASS
+
+=================================================================
+GATE 3 - OUTPUT QUALITY
+=================================================================
+[PASS] Cancellation output labels: Unique labels=[0, 1]
+[PASS] Positive ETA predictions: Minimum ETA=19.318548, maximum ETA=139.965425
+
+Gate result: PASS
+
+=================================================================
+FINAL RELEASE DECISION
+=================================================================
+Data quality: FAIL
+Model quality: PASS
+Output quality: PASS
+Release: BLOCKED
+Exit code: 1
+```
+
+PowerShell exit status: `$LASTEXITCODE = 1`
+
+Result: The deliberate failure was correctly detected and the release was blocked.
+
+### Dataset Integrity Verification
+
+Commands:
+
+```
+(Get-FileHash data/train.csv -Algorithm SHA256).Hash
+(Get-FileHash data/test.csv -Algorithm SHA256).Hash
+```
+
+Observed SHA256 hashes:
+
+```
+36D96FFE54CD047906CCDBB84B6EAC932F3FD67033A5465F75761F3C2A9B60EF
+1F948266327A5DF7B49D728E8AC5362A1060FAF2B267970306DC2E7E5CD77C32
+```
+
+Both hashes match the original dataset hashes recorded in the cancellation threshold configuration. The failure simulation did not modify either dataset.
+
+### Configurable Minority Threshold
+
+The default 5 percent minority-class threshold is configurable and may be relaxed for naturally rare events because low prevalence can reflect the genuine underlying population rather than a data-quality defect.
+
+### Conclusion
+
+The normal release check approved the models with exit code 0, while the deliberate constant-feature experiment blocked the release with exit code 1. Both required verification experiments behaved as expected.
