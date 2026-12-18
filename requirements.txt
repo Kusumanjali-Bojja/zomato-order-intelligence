@@ -24,7 +24,8 @@ langchain-text-splitters==1.2.0
 safetensors==0.8.0
 
 # Part E - Serving and API testing
-# FastAPI will be added during Part E
+fastapi==0.168.3
+starlette==1.10.0
 uvicorn==0.57.0
 pydantic==2.14.4
 httpx==0.29.0

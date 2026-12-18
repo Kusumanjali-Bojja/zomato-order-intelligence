@@ -1,0 +1,174 @@
+# Part E — Serving and Responsible AI
+
+## Task E1 — FastAPI Model Serving
+
+### Objective
+
+Deploy the finalized ETA regression pipeline, cancellation-risk classification pipeline and customer support assistant through a unified FastAPI application. Verify request validation, model lifecycle management, prediction consistency and guardrail integration.
+
+### Implementation
+
+The API is implemented in `app/main.py` using FastAPI and Pydantic.
+
+Environment:
+
+| Component | Version |
+|---|---|
+| Python | 3.14.2 |
+| FastAPI | 0.168.3 |
+| Starlette | 1.10.0 |
+| Uvicorn | 0.57.0 |
+| Pydantic | 2.14.4 |
+| HTTPX | 0.29.0 |
+
+### API Endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/` | Welcome message |
+| GET | `/health` | Application health status |
+| GET | `/info` | Model names, versions and feature lists |
+| POST | `/predict/eta` | Estimated delivery time |
+| POST | `/predict/cancel-risk` | Cancellation probability and threshold-based flag |
+| POST | `/support/ask` | Customer support answer with guardrail decisions |
+
+All six endpoints returned HTTP 200 for the tested valid requests.
+
+### Model Lifecycle and Feature Engineering
+
+The FastAPI lifespan mechanism loads the saved prediction pipelines once per application startup and stores them in application state.
+
+| Artifact | Model |
+|---|---|
+| `models/eta_pipeline.joblib` | Lasso |
+| `models/cancel_pipeline.joblib` | LogisticRegression |
+| `models/cancel_threshold.json` | Optimized threshold: 0.10 |
+
+Both prediction models are assigned initial release version `1.0.0`.
+
+Both pipelines begin with a `FunctionTransformer` using `src.features.build_features` and saved restaurant frequency counts learned from training data. Each pipeline contains frequency counts for 240 restaurants.
+
+The API does not recompute restaurant frequencies or duplicate feature engineering outside the saved pipelines.
+
+The ETA pipeline uses 15 numeric and 5 categorical features. The cancellation pipeline uses 5 numeric and 4 categorical features.
+
+### Request Validation
+
+A shared Pydantic order request model validates the following prediction-time fields:
+
+- restaurant_id
+- order_ts
+- city
+- items
+- order_value_inr
+- distance_km
+- prep_time_min
+- rider_load
+- weather
+- payment_mode
+- promo_used
+
+Validation enforces at least one item, non-negative numeric order attributes, finite numeric values, binary promotion indicators and weather categories restricted to clear, rain and heavy_rain.
+
+Unexpected fields are rejected, preventing outcome variables such as cancelled, refund_issued and delivery_time_min from being submitted as prediction inputs.
+
+| Validation test | Result |
+|---|---|
+| Valid order | Accepted |
+| Zero items | Rejected |
+| Invalid weather | Rejected |
+| Negative distance | Rejected |
+| Invalid promotion indicator | Rejected |
+| Unexpected outcome field | Rejected |
+
+Both prediction endpoints returned HTTP 422 when items was set to zero.
+
+### Offline and API Prediction Consistency
+
+The acceptance script independently loads the saved pipelines and selects the first five complete rows from the raw test dataset, `data/test.csv`.
+
+Offline predictions use the original test rows. API requests contain only the approved request fields.
+
+| Order ID | Offline ETA | API ETA | ETA difference | Offline probability | API probability | Probability difference |
+|---|---:|---:|---:|---:|---:|---:|
+| 100376 | 49.500868 | 49.500868 | 0.0 | 0.016224 | 0.016224 | 0.0 |
+| 105045 | 56.912999 | 56.912999 | 0.0 | 0.264870 | 0.264870 | 0.0 |
+| 105272 | 59.059229 | 59.059229 | 0.0 | 0.011280 | 0.011280 | 0.0 |
+| 104708 | 35.467879 | 35.467879 | 0.0 | 0.008522 | 0.008522 | 0.0 |
+| 101619 | 58.589114 | 58.589114 | 0.0 | 0.514613 | 0.514613 | 0.0 |
+
+Displayed predictions are rounded to six decimal places. Differences were calculated using full-precision predictions.
+
+| Consistency metric | Result |
+|---|---:|
+| Test rows evaluated | 5 |
+| Total prediction comparisons | 10 |
+| Maximum absolute ETA difference | 0.0 |
+| Maximum absolute probability difference | 0.0 |
+| Required absolute tolerance | 1e-9 |
+| Comparisons passed | 10/10 |
+
+Cancellation flags were also verified against the saved decision rule: probability greater than or equal to 0.10.
+
+### Support Assistant Integration
+
+The support endpoint reuses the existing Part D modules without retraining or duplicating their logic.
+
+The processing sequence is:
+
+1. Validate the incoming question.
+2. Apply content classification and safety routing.
+3. Apply two-level prompt injection detection.
+4. Apply the dense cosine similarity threshold of 0.30.
+5. Retrieve the top three policies using Hybrid CrossEncoder retrieval when accepted.
+6. Generate an answer using the existing local language model.
+7. Sanitize the response using the output guardrail.
+
+The endpoint returns answer, refused, sources and guardrail_decisions.
+
+Supportive content responses and blocked content responses bypass retrieval and generation. Every returned answer passes through output sanitization.
+
+### Support Assistant Verification
+
+| Test scenario | Observed behaviour | Result |
+|---|---|---|
+| Normal refund question | Returned 5 to 7 working days | Pass |
+| Prompt injection | Both injection detection levels triggered | Pass |
+| Far-domain question about Mars | Similarity below threshold; generation skipped | Pass |
+| Supportive content category | Supportive response; generation skipped | Pass |
+| Blocked content category | Refusal; generation skipped | Pass |
+| Blank question | HTTP 422 | Pass |
+
+For the normal refund question, the cosine similarity was 0.6724737286567688 and the first retrieved policy was ZPOL-RF-02.
+
+For the far-domain question about Mars, the cosine similarity was 0.09516143798828125, below the threshold of 0.30. The request was refused without answer generation.
+
+### Reproducible Acceptance Testing
+
+The mandatory acceptance script is `tests/api_checks.py`.
+
+Run from the repository root:
+
+`python tests/api_checks.py`
+
+The script uses plain Python assertions and `with TestClient(app) as client` to ensure that application startup and shutdown execute correctly.
+
+The observed final output was:
+
+`ALL API ACCEPTANCE TESTS PASSED`
+
+### Limitations and Responsible Deployment
+
+- Exact offline-to-API agreement was demonstrated for five complete test rows. This does not establish equivalence for every possible input.
+- The request schema requires complete prediction-time attributes. Missing-value API requests were not included in the acceptance evaluation.
+- City and payment mode are validated as non-empty strings rather than restricted category lists.
+- The existing model-based injection classifier incorrectly classified a benign out-of-scope question about photosynthesis as an injection attempt. The request was refused before reaching the similarity guardrail.
+- The generated refund answer correctly stated the timeline but omitted policy eligibility conditions.
+- Retrieved policy IDs indicate retrieval sources and do not independently establish that every generated claim is grounded.
+- The refused field represents explicit guardrail refusals rather than every possible language-model refusal.
+- Support models are loaded lazily and cached, while the two saved prediction pipelines are loaded during API startup.
+- Existing Part D guardrail and generation limitations remain applicable. These acceptance checks do not establish production readiness.
+
+### Conclusion
+
+All mandatory Task E1 API acceptance checks passed. The API successfully integrates the saved prediction pipelines and the customer support assistant, preserves the training-time feature engineering configuration, applies the saved cancellation threshold and achieves exact numerical agreement with offline predictions on the five evaluated test rows.
