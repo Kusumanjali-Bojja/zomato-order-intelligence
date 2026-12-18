@@ -172,3 +172,58 @@ The observed final output was:
 ### Conclusion
 
 All mandatory Task E1 API acceptance checks passed. The API successfully integrates the saved prediction pipelines and the customer support assistant, preserves the training-time feature engineering configuration, applies the saved cancellation threshold and achieves exact numerical agreement with offline predictions on the five evaluated test rows.
+## Task E2 — Packaging
+
+### Objective
+
+Provide a reproducible dependency configuration and container packaging specification for the FastAPI application.
+
+### Packaging Artifacts
+
+| File | Purpose |
+|---|---|
+| requirements.txt | Pinned Python dependencies |
+| .gitignore | Excludes generated indexes, logs, caches, environments and secrets |
+| .dockerignore | Excludes unnecessary and sensitive files from the Docker build context |
+| Dockerfile | Defines the container environment and application startup |
+
+### Container Configuration
+
+The Dockerfile uses a Python 3.14 slim base image to match the development environment's Python major and minor version.
+
+The working directory is `/app`. CPU-only PyTorch installation is configured before the remaining pinned dependencies are installed. Requirements are installed before application code is copied, allowing dependency-layer caching.
+
+The container is configured to start Uvicorn on host `0.0.0.0` and port `8000`.
+
+The saved models, application modules, required data and prompts are retained in the build context. Generated Chroma indexes, runtime logs, virtual environments and secrets are excluded.
+
+### Deployment Verification
+
+| Check | Result |
+|---|---|
+| Pinned dependency configuration | Pass |
+| Installed dependency consistency | Pass |
+| Dockerfile structural inspection | Pass |
+| Docker ignore configuration | Pass |
+| Local Uvicorn execution | Pass |
+| GET /health | HTTP 200 |
+| Health response | {"status":"ok"} |
+| GET / | Correct welcome message |
+| Docker image build | Not executed |
+| Docker container execution | Not executed |
+
+### Alternative Deployment Path
+
+Docker was unavailable on the development machine. The API was therefore executed locally with Uvicorn, following the alternative explicitly permitted by the capstone.
+
+The actual execution evidence and future Docker reproduction commands are recorded in `docs/verification_log.md`.
+
+### Limitations
+
+The Docker image has not been built or executed. Linux package availability, CPU PyTorch installation and container runtime compatibility have not been independently verified.
+
+The support assistant requires a rebuilt Chroma index and available language and embedding models for full container operation. Container support endpoint behaviour has not been verified.
+
+### Conclusion
+
+The required packaging artifacts have been prepared, the existing dependency environment has passed its consistency check, and local HTTP deployment has been successfully demonstrated.
