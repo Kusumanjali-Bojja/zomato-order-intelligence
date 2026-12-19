@@ -623,3 +623,113 @@ ALL E5 DRIFT ACCEPTANCE CHECKS PASSED
 Process exit code: 0.
 
 The original test dataset exhibited no significant drift. The shifted test dataset exhibited significant drift in distance_km and weather, with PSI values of 4.894525 and 0.232559 respectively.
+## Part E6 — Responsible AI Verification
+
+**Date:** 19 December 2026
+
+### Commands Executed
+
+    python -m py_compile scripts/partE_responsible_ai.py
+
+    python scripts/partE_responsible_ai.py
+
+### Execution Result
+
+- Responsible AI script exit code: 0.
+- All fairness acceptance checks passed.
+- All privacy coverage checks passed.
+- All human oversight acceptance checks passed.
+
+### Fairness Verification
+
+- Training orders: 9568.
+- Test orders: 2392.
+- Actual test cancellations: 157.
+- Saved cancellation model: LogisticRegression.
+- Decision threshold: 0.10.
+- Flagged orders: 436.
+- True negatives: 1895.
+- False positives: 340.
+- False negatives: 61.
+- True positives: 96.
+- Demographic parity difference: 0.086032.
+- Equal-opportunity difference: 0.174504.
+- Selection ratio: 0.626722.
+- Selection ratio threshold: 0.80.
+- Selection disparity flagged: True.
+- City-level positive sample sizes: 25 to 41.
+- All five cities evaluated: PASS.
+- City counts reconcile with overall: PASS.
+- Saved cancellation model consistency: PASS.
+- Part B model performance consistency: PASS.
+- Fairness metric ranges: PASS.
+- Datasets and model artifacts unchanged: PASS.
+
+The fairness disparity remains unresolved and is documented rather than concealed through test-set threshold optimization.
+
+### ETA Segment Evaluation
+
+- Test RMSE: 4.915343 minutes.
+- Test MAE: 3.527675 minutes.
+- Test R-squared: 0.888934.
+- Mean residual: -0.048788 minutes.
+- All five cities evaluated.
+
+### Privacy Verification
+
+- Generated CSV datasets: 6.
+- Generated JSON datasets: 2.
+- Total classified fields: 38.
+- Direct identifiers: 0.
+- Quasi-identifiers: 20.
+- Non-identifying fields: 18.
+- All eight generated datasets: PASS.
+- All 38 fields classified: PASS.
+- No missing or extra fields: PASS.
+- No duplicate classifications: PASS.
+
+Prediction logs exclude persistent customer and transaction identifiers. The schema-level audit does not establish complete anonymisation.
+
+### Documentation Verification
+
+- docs/model_card_eta.md created.
+- docs/model_card_cancel_risk.md created.
+- docs/decisions.md created.
+- Eight architecture decision records present.
+- Eight Context sections present.
+- Eight Decision sections present.
+- Eight Consequence sections present.
+
+### Human Oversight Verification
+
+- Lower threshold: 0.10.
+- Upper threshold: 0.34.
+- Upper threshold OOF precision: 0.507389.
+- Low-risk test orders: 1956.
+- Medium-risk test orders: 373.
+- High-risk test orders: 63.
+- Low-risk actual cancellations: 61.
+- Medium-risk actual cancellations: 63.
+- High-risk actual cancellations: 33.
+- Total illustrative intervention expenditure: INR 2636.00.
+- Intervention expenditure per 1,000 orders: INR 1102.01.
+- Original binary classification cost per 1,000 orders: INR 5192.31.
+
+Acceptance checks:
+
+    Threshold evidence from Part B: PASS
+    Three mutually exclusive bands: PASS
+    All test orders assigned: PASS
+    Cancellation counts reconcile: PASS
+    Workload per 1000 reconciles: PASS
+    Original binary decision unchanged: PASS
+    Part B cost consistency: PASS
+    Cost assumptions disclosed: PASS
+
+Intervention effectiveness and actual financial savings were not measured.
+
+### Result
+
+Responsible AI evaluation completed successfully on the existing synthetic datasets and saved model artifacts.
+
+The evaluation documents fairness disparities, privacy limitations, model limitations and a proposed human oversight policy. It does not constitute production approval.

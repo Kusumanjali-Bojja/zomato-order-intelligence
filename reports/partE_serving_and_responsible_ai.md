@@ -627,3 +627,438 @@ The script prints both drift comparison tables, weather distributions, acceptanc
 ### Conclusion
 
 The drift detection module successfully distinguished stable reference data from artificially shifted data. Both distance and weather shifts were detected, all acceptance checks passed, and the original datasets remained unchanged.
+## Task E6 — Responsible AI
+
+### E6.1 — Fairness Audit
+
+#### Evaluation Setup
+
+The fairness audit evaluates the saved Logistic Regression cancellation-risk pipeline using the existing global decision threshold of 0.10.
+
+The evaluation uses all 2,392 test orders, including 157 actual cancellations, across five cities. No model retraining or threshold modification was performed.
+
+#### Per-City Confusion Matrix
+
+| City | Orders | Positives | Flagged | TN | FP | FN | TP |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Bengaluru | 518 | 33 | 97 | 405 | 80 | 16 | 17 |
+| Delhi | 450 | 25 | 65 | 376 | 49 | 9 | 16 |
+| Hyderabad | 426 | 29 | 70 | 346 | 51 | 10 | 19 |
+| Mumbai | 525 | 29 | 121 | 395 | 101 | 9 | 20 |
+| Pune | 473 | 41 | 83 | 373 | 59 | 17 | 24 |
+| Overall | 2392 | 157 | 436 | 1895 | 340 | 61 | 96 |
+
+#### Metric Definitions
+
+- Selection rate = (TP + FP) / total orders.
+- True-positive rate = TP / (TP + FN).
+- False-positive rate = FP / (FP + TN).
+- Precision = TP / (TP + FP).
+- Demographic parity difference = maximum city selection rate minus minimum city selection rate.
+- Equal-opportunity difference = maximum city true-positive rate minus minimum city true-positive rate.
+- Selection ratio = minimum city selection rate divided by maximum city selection rate.
+
+#### Per-City Fairness Results
+
+| City | Actual cancellation rate | Selection rate | TPR | FPR | Precision |
+|---|---:|---:|---:|---:|---:|
+| Bengaluru | 0.063707 | 0.187259 | 0.515152 | 0.164948 | 0.175258 |
+| Delhi | 0.055556 | 0.144444 | 0.640000 | 0.115294 | 0.246154 |
+| Hyderabad | 0.068075 | 0.164319 | 0.655172 | 0.128463 | 0.271429 |
+| Mumbai | 0.055238 | 0.230476 | 0.689655 | 0.203629 | 0.165289 |
+| Pune | 0.086681 | 0.175476 | 0.585366 | 0.136574 | 0.289157 |
+| Overall | 0.065635 | 0.182274 | 0.611465 | 0.152125 | 0.220183 |
+
+#### Fairness Summary
+
+| Metric | Result |
+|---|---:|
+| Demographic parity difference | 0.086032 |
+| Equal-opportunity difference | 0.174504 |
+| Selection ratio | 0.626722 |
+| Selection ratio threshold | 0.80 |
+| Selection disparity flagged | Yes |
+| False-positive rate difference | 0.088335 |
+| Lowest selection rate city | Delhi |
+| Highest selection rate city | Mumbai |
+| Lowest TPR city | Bengaluru |
+| Highest TPR city | Mumbai |
+
+#### Interpretation
+
+The selection ratio of 0.626722 is below the specified 0.80 threshold, indicating a city-level selection disparity.
+
+Mumbai has the highest selection rate at 23.05%, compared with Delhi at 14.44%, producing a demographic parity difference of approximately 8.60 percentage points.
+
+The equal-opportunity difference is approximately 17.45 percentage points between Mumbai and Bengaluru.
+
+Mumbai also has the highest false-positive rate of 20.36% and the lowest precision of 16.53%. Of its 121 flagged orders, 101 are false positives, indicating a potential burden of unnecessary customer interventions.
+
+These results should be interpreted cautiously because each city contains only 25 to 41 actual cancellations. Small changes in correctly identified cancellations can substantially affect city-level recall.
+
+The data are synthetic, and city-level disparities do not establish discrimination against protected demographic groups or prove real-world unfairness.
+
+#### Proposed Mitigation and Trade-off
+
+Evaluate city-specific thresholds using training-only out-of-fold predictions, subject to constraints on selection disparity, true-positive-rate disparity and business cost.
+
+Increasing thresholds in frequently flagged cities could reduce unnecessary interventions but increase missed cancellations. Decreasing thresholds in other cities could improve recall but increase false positives.
+
+Any city-specific policy would require additional independent validation and ethical review before deployment. The existing global threshold of 0.10 is retained because the current test set must not be used for threshold optimization.
+
+The mitigation is proposed rather than experimentally validated.
+
+### E6.2 — Privacy Audit
+
+#### Scope
+
+The privacy audit covers all six original generated CSV datasets and both original generated JSON datasets.
+
+The schema inspection identified 38 fields across eight files. Classification is based on potential privacy implications in a production environment, while recognising that the current project uses synthetic data.
+
+#### Classification Definitions
+
+- Direct identifier (D): information that directly identifies a person.
+- Quasi-identifier (Q): information that may enable identification or linkage when combined with other records.
+- Non-identifying (N): information that does not ordinarily identify a person in isolation.
+
+Synthetic customer, user, transaction and ticket identifiers are classified conservatively as quasi-identifiers because equivalent production identifiers may be linked to identifiable records.
+
+#### orders.csv — 16 fields
+
+| Column | Classification | Reason |
+|---|---|---|
+| order_id | Q | Links an individual transaction to other records. |
+| customer_id | Q | Persistent customer linkage identifier. |
+| restaurant_id | Q | Can reveal customer restaurant associations. |
+| order_ts | Q | Precise transaction timestamp enables linkage. |
+| city | Q | Geographic attribute. |
+| items | N | Number of items ordered. |
+| order_value_inr | Q | Transaction amount can support record linkage. |
+| distance_km | Q | May reveal approximate location information. |
+| prep_time_min | N | Operational preparation duration. |
+| rider_load | N | Operational workload. |
+| weather | N | Environmental condition. |
+| payment_mode | N | Payment category, not payment account details. |
+| promo_used | N | Promotion usage indicator. |
+| delivery_time_min | N | Operational delivery duration. |
+| cancelled | N | Order outcome. |
+| refund_issued | N | Refund outcome. |
+
+#### restaurants.csv — 5 fields
+
+| Column | Classification | Reason |
+|---|---|---|
+| restaurant_id | Q | Links restaurant and transaction records. |
+| cuisine | N | Cuisine category. |
+| rating | N | Restaurant rating. |
+| avg_prep_min | N | Average preparation duration. |
+| price_tier | N | Restaurant price category. |
+
+#### customers.csv — 6 fields
+
+| Column | Classification | Reason |
+|---|---|---|
+| customer_id | Q | Persistent customer linkage identifier. |
+| city | Q | Geographic attribute. |
+| monthly_orders | Q | Individual purchasing behaviour. |
+| avg_order_value_inr | Q | Individual spending profile. |
+| promo_share | Q | Individual promotion usage profile. |
+| late_night_share | Q | Individual ordering-time behaviour. |
+
+#### interactions.csv — 3 fields
+
+| Column | Classification | Reason |
+|---|---|---|
+| user_id | Q | Persistent identifier within the separate rating panel. |
+| restaurant_id | Q | Links restaurant preferences across records. |
+| rating | N | Individual rating value in isolation. |
+
+The generator explicitly defines user_id as belonging to a separate rating panel rather than the customers.csv population. These identifiers must not be joined solely because their numeric values match.
+
+#### anomaly_truth.csv — 1 field
+
+| Column | Classification | Reason |
+|---|---|---|
+| order_id | Q | Links to the original transaction. |
+
+#### tickets.csv — 3 fields
+
+| Column | Classification | Reason |
+|---|---|---|
+| ticket_id | Q | Links a support case to other records. |
+| text | Q | Free text may contain identifying information in production. |
+| category | N | Support issue category. |
+
+#### help_center.json — 2 keys
+
+| Key | Classification | Reason |
+|---|---|---|
+| doc_id | N | Policy document identifier. |
+| text | N | Generic policy content. |
+
+#### golden_set.json — 2 keys
+
+| Key | Classification | Reason |
+|---|---|---|
+| expected_doc_id | N | Expected policy reference. |
+| question | Q | Customer-style free text may contain identifiers in production. |
+
+#### Privacy Classification Summary
+
+| Classification | Number of fields |
+|---|---:|
+| Direct identifiers | 0 |
+| Quasi-identifiers | 20 |
+| Non-identifying | 18 |
+| Total | 38 |
+
+No field is explicitly designated for direct personal identifiers such as a person's name, email address, phone number or residential address.
+
+However, this is a schema-level assessment, not proof that every free-text value is free of personal information. Free-text fields may contain direct identifiers and would require content-level controls in production.
+
+Fields classified as non-identifying in isolation may still become sensitive or identifying when linked with other records.
+
+#### Pseudonymisation vs Anonymisation
+
+Pseudonymisation replaces identifying information with substitute identifiers while retaining the possibility of re-identification through additional information.
+
+Anonymisation transforms data so that individuals cannot reasonably be identified, including through linkage with other available information.
+
+#### Prediction Logging Privacy Decision
+
+The prediction monitoring implementation in mlops/monitoring.py uses an explicit allowlist of seven logged fields.
+
+| Logged field | Privacy consideration |
+|---|---|
+| timestamp | Precise timestamps may support external record linkage. |
+| model_version | Non-identifying model metadata. |
+| endpoint | Non-identifying service metadata. |
+| prediction | Potentially sensitive if linked to an individual. |
+| confidence | Non-identifying in isolation. |
+| latency_ms | Operational performance measurement. |
+| status_code | Operational response metadata. |
+
+The project adopts data minimisation by excluding customer, user, order, restaurant and ticket identifiers from prediction logs rather than storing pseudonymised identifiers.
+
+Raw request bodies, support messages, payment account details and credentials are not included in the prediction logger's approved fields.
+
+This decision reduces unnecessary linkage risk because the required monitoring metrics do not depend on persistent customer identifiers.
+
+The logs are not claimed to be fully anonymous. Precise timestamps and prediction outputs could potentially be linked with external transaction records.
+
+Production deployment should include access controls, retention limits, secure storage, periodic privacy reviews and aggregation of monitoring data wherever practical.
+
+#### Privacy Limitations
+
+- Synthetic data do not demonstrate compliance with real-world privacy requirements.
+- Schema classification does not replace content-level personal information detection.
+- Free-text inputs require additional privacy controls.
+- Identifier removal reduces but does not eliminate re-identification risk.
+- Production access controls and retention enforcement are proposed rather than implemented in this prototype.
+### E6.3 — Model Documentation and Decision Records
+
+Two model cards have been created:
+
+- docs/model_card_eta.md
+- docs/model_card_cancel_risk.md
+
+Both model cards document intended use, training data, preprocessing, model selection, overall performance, segment-level performance, limitations, ethical considerations, monitoring and human oversight.
+
+The architecture decision register is available at docs/decisions.md.
+
+It contains eight decision records covering:
+
+1. Leakage-safe data preprocessing.
+2. Lasso Regression selection for ETA prediction.
+3. Logistic Regression selection and cost-based threshold optimization.
+4. Local language models and hybrid retrieval.
+5. Layered support assistant guardrails.
+6. Prediction logging and privacy.
+7. Fairness disparity and human oversight.
+8. Reproducible serving and automated release controls.
+
+Each decision record includes context, decision and consequence.
+
+The document also includes a qualitative risk register covering technical, operational, privacy, fairness and deployment risks.
+
+### E6.4 — Human Oversight Policy
+
+#### Objective
+
+Define proportionate customer-support interventions based on predicted cancellation risk while preserving the existing cost-optimized binary classification threshold.
+
+The proposed policy supports human decision-making and does not automatically cancel orders, deny services or penalise customers.
+
+#### Threshold Selection
+
+Both risk boundaries are derived from the Part B Stage 2 training-only out-of-fold threshold sweep.
+
+| Metric | Lower threshold | Upper threshold |
+|---|---:|---:|
+| Threshold | 0.10 | 0.34 |
+| OOF true positives | 352 | 103 |
+| OOF false positives | 1398 | 100 |
+| OOF precision | 0.201143 | 0.507389 |
+| OOF recall | 0.562300 | 0.164537 |
+| OOF cost per 1,000 orders | INR 5628.14 | INR 6716.14 |
+
+The lower threshold of 0.10 minimises the assumed binary classification cost in the training OOF threshold sweep.
+
+The upper threshold of 0.34 is selected as the first higher threshold in the recorded sweep achieving precision of at least 0.50.
+
+At threshold 0.33, OOF precision remains below 0.50.
+
+The 50% precision criterion is a proposed operational decision intended to prioritise more resource-intensive human support calls. It is not a capstone-mandated precision target.
+
+The thresholds were selected from training OOF evidence rather than test-set optimization.
+
+#### Intervention Policy
+
+| Risk band | Probability range | Action | Operational rationale |
+|---|---|---|---|
+| Low | p < 0.10 | No proactive action | Avoid unnecessary customer contact. |
+| Medium | 0.10 <= p < 0.34 | Proactive confirmation message | Provide a low-cost opportunity to confirm the order. |
+| High | p >= 0.34 | Human support call | Prioritise higher-risk orders for individual review. |
+
+Normal customer support remains available regardless of risk band.
+
+Human support staff should verify relevant order information before taking any consequential action.
+
+The existing API binary cancellation flag remains unchanged at probability greater than or equal to 0.10.
+
+#### Training OOF Workload Estimates
+
+| Risk band | OOF orders | Expected orders per 1,000 |
+|---|---:|---:|
+| Low | 7818 | 817.098662 |
+| Medium | 1547 | 161.684783 |
+| High | 203 | 21.216555 |
+| Total | 9568 | 1000.000000 |
+
+These workload estimates are derived from the recorded training OOF confusion matrix counts at thresholds 0.10 and 0.34.
+
+#### Test-Set Workload Evaluation
+
+The saved cancellation model was evaluated on all 2,392 test orders without retraining or threshold modification.
+
+| Risk band | Test orders | Actual cancellations | Non-cancellations | Observed cancellation rate |
+|---|---:|---:|---:|---:|
+| Low | 1956 | 61 | 1895 | 0.031186 |
+| Medium | 373 | 63 | 310 | 0.168901 |
+| High | 63 | 33 | 30 | 0.523810 |
+| Total | 2392 | 157 | 2235 | 0.065635 |
+
+#### Expected Interventions per 1,000 Orders
+
+| Risk band | Action | Training OOF per 1,000 | Test per 1,000 |
+|---|---|---:|---:|
+| Low | No action | 817.098662 | 817.725753 |
+| Medium | Confirmation message | 161.684783 | 155.936455 |
+| High | Human support call | 21.216555 | 26.337793 |
+| Total | | 1000.000000 | 1000.000000 |
+
+Minor differences in displayed totals may arise from rounding.
+
+The observed cancellation rate increases from approximately 3.12% in the low-risk band to 16.89% in the medium-risk band and 52.38% in the high-risk band.
+
+The high-risk band has approximately 16.8 times the observed cancellation rate of the low-risk band.
+
+This demonstrates risk separation on the synthetic test dataset, but it does not establish that the proposed interventions prevent cancellations.
+
+The high-risk band contains only 63 test orders, so its observed cancellation rate should be interpreted cautiously.
+
+#### Illustrative Intervention Cost Assumptions
+
+The original Part B classification cost assumptions are:
+
+- False negative: INR 120.
+- False positive: INR 15.
+
+For operational workload planning, the following additional illustrative assumptions are introduced:
+
+- No proactive action: INR 0 per order.
+- Confirmation message: INR 2 per order.
+- Human support call: INR 30 per order.
+
+The message and call costs are proposed assumptions rather than measured operational costs.
+
+#### Intervention Expenditure
+
+| Risk band | Unit action cost (INR) | Total test expenditure (INR) | Expenditure per 1,000 orders (INR) |
+|---|---:|---:|---:|
+| Low | 0.00 | 0.00 | 0.000000 |
+| Medium | 2.00 | 746.00 | 311.872910 |
+| High | 30.00 | 1890.00 | 790.133779 |
+| Total | | 2636.00 | 1102.006689 |
+
+The estimated intervention expenditure is INR 1,102.01 per 1,000 test orders under the illustrative cost assumptions.
+
+#### Original Binary Classification Cost
+
+The medium-risk and high-risk bands together contain all orders flagged by the existing binary decision threshold of 0.10.
+
+| Metric | Result |
+|---|---:|
+| Flagged orders | 436 |
+| False negatives | 61 |
+| False positives | 340 |
+| False-negative cost | INR 7320 |
+| False-positive cost | INR 5100 |
+| Total binary classification cost | INR 12420 |
+| Binary classification cost per 1,000 orders | INR 5192.31 |
+
+The original binary classification cost remains consistent with Part B.
+
+Intervention expenditure and binary classification cost are reported separately because the original false-positive cost may already represent intervention-related consequences.
+
+Combining these values without clarifying their economic meaning could double-count costs.
+
+Actual intervention effectiveness and financial savings have not been measured.
+
+#### Human Oversight and Ethical Controls
+
+- Do not automatically cancel orders or deny services based on predicted risk.
+- Use proportionate and non-punitive customer communication.
+- Require human review for high-risk interventions.
+- Respect customer communication preferences.
+- Monitor unnecessary interventions and city-level workload differences.
+- Investigate customer complaints and unexpected model behaviour.
+- Evaluate intervention effectiveness and operational costs before production deployment.
+
+The proposed policy is an offline decision-support evaluation rather than an implemented automated messaging or calling system.
+
+#### Human Oversight Acceptance Checks
+
+| Acceptance check | Result |
+|---|---|
+| Threshold evidence from Part B | PASS |
+| Three mutually exclusive risk bands | PASS |
+| All test orders assigned | PASS |
+| Cancellation counts reconcile | PASS |
+| Workload per 1,000 reconciles | PASS |
+| Original binary decision unchanged | PASS |
+| Part B cost consistency | PASS |
+| Cost assumptions disclosed | PASS |
+
+### E6.5 — Reproducibility and Final Summary
+
+Run from the repository root:
+
+    python scripts/partE_responsible_ai.py
+
+The script evaluates the saved models, calculates city-level fairness and performance metrics, verifies privacy schema coverage and evaluates the proposed human oversight policy.
+
+The fairness, privacy coverage and human oversight checks completed successfully with exit code 0.
+
+No model retraining or modification of the original datasets was required.
+
+The privacy audit covers all 38 fields across the eight original generated datasets.
+
+The fairness audit identifies an unresolved city-level selection disparity, with a selection ratio of 0.626722 below the specified threshold of 0.80.
+
+The proposed oversight policy separates orders into three risk bands using thresholds of 0.10 and 0.34.
+
+Successful execution of the acceptance checks establishes reproducibility and internal consistency of the evaluated implementation. It does not establish that the model is fair, fully anonymous, secure or production-ready.
+
+The project remains an educational prototype requiring independent real-world validation before deployment.
