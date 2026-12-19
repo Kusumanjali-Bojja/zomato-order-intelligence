@@ -331,3 +331,141 @@ Expected feature counts must be reviewed whenever the approved feature schema ch
 ### Conclusion
 
 All three release gates were successfully implemented. The normal run approved the saved models, and the deliberate failure run correctly blocked release with a non-zero process exit code.
+## Task E4 — Structured Logging and Metrics
+
+### Objective
+
+Implement lightweight observability for the deployed ETA and cancellation-risk models using structured prediction logs, counters, a rolling gauge and latency distributions.
+
+### Implementation
+
+Files:
+
+- `mlops/monitoring.py`: Thread-safe monitoring class.
+- `app/main.py`: Prediction monitoring middleware and metrics endpoint.
+- `tests/api_checks.py`: Monitoring acceptance tests.
+
+Each prediction POST request generates one JSON log entry in `logs/predictions.jsonl`, including unsuccessful prediction requests.
+
+The monitoring middleware records processing latency and uses explicitly approved prediction outputs. It does not record raw request bodies, personal identifiers, credentials or exception messages.
+
+The runtime log directory is excluded from version control.
+
+### Structured Log Schema
+
+| Field | Description |
+|---|---|
+| timestamp | UTC timestamp recorded when the log entry is created |
+| model_version | Version of the prediction model |
+| endpoint | ETA or cancellation-risk endpoint |
+| prediction | ETA minutes or cancellation probability and flag |
+| confidence | Assigned-label probability for cancellation predictions; null for ETA |
+| latency_ms | Server-side request processing time in milliseconds |
+| status_code | HTTP response status |
+
+The Lasso ETA model does not provide calibrated predictive uncertainty, so its confidence field is null rather than an invented probability.
+
+For cancellation predictions, confidence is p when the prediction is flagged and 1-p otherwise. Because the business decision threshold is 0.10, assigned-label confidence can be below 0.50. This value is not a calibrated guarantee of correctness.
+
+Failed requests record null prediction and confidence values.
+
+### Monitoring Metrics
+
+| Metric | Type | Definition |
+|---|---|---|
+| Total predictions | Counter | Successful prediction requests |
+| Total errors | Counter | Unsuccessful prediction requests |
+| Total requests | Derived counter | Predictions plus errors |
+| Cancellation flagged share | Gauge | Proportion flagged among the last 100 successful cancellation predictions |
+| Request latency | Distribution | Mean, P50, P95 and P99 over the latest 10,000 observations |
+
+A deque with a maximum length of 100 maintains the rolling cancellation window. A second bounded deque stores latency observations. A thread lock protects shared monitoring state and log writes within the process.
+
+The additional GET `/metrics` endpoint exposes the current monitoring snapshot.
+
+### Simulation Setup
+
+The experiment submitted 200 sequential requests through FastAPI TestClient, using complete prediction-time inputs sampled without replacement from the held-out test dataset with seed 42.
+
+The request mix contained 80 ETA requests and 120 cancellation-risk requests. The cancellation count exceeded 100 to verify that the rolling gauge correctly discarded older observations.
+
+### Experiment Results
+
+| Metric | Observed |
+|---|---:|
+| Total prediction requests | 200 |
+| Successful predictions | 200 |
+| Errors | 0 |
+| ETA predictions | 80 |
+| Cancellation predictions | 120 |
+| Flagged among all cancellation predictions | 24 |
+| Overall flagged share | 20% |
+| Rolling window size | 100 |
+| Flagged among last 100 predictions | 21 |
+| Rolling flagged share | 21% |
+| New JSON log entries | 200 |
+| Latency observations | 200 |
+
+The independently calculated rolling gauge matched the monitoring snapshot exactly.
+
+The flagged share measures model decisions, not the observed cancellation rate.
+
+### Latency Results
+
+| Metric | Latency (ms) |
+|---|---:|
+| Mean | 52.343565 |
+| P50 | 46.460950 |
+| P95 | 76.340970 |
+| P99 | 142.069109 |
+
+All three latency percentiles were independently recalculated from persisted JSON log entries and matched the monitoring snapshot within the rounding tolerance.
+
+P99 matters more than the average for evaluating tail performance because the average can hide unusually slow requests that affect the user experience.
+
+### Acceptance Verification
+
+| Check | Result |
+|---|---|
+| Independent monitoring module test | Pass |
+| FastAPI monitoring integration | Pass |
+| 200 simulated requests | Pass |
+| Rolling gauge verification | Pass |
+| Approved JSON schema | Pass |
+| Logged predictions match API responses | Pass |
+| No raw request fields in logs | Pass |
+| Independent latency percentile verification | Pass |
+| Runtime log excluded from Git | Pass |
+| HTTP 422 error logging | Pass |
+| E1 regression tests | Pass |
+
+The verification log contains 20 actual sample prediction log lines, measured latency results, regression test evidence and two additional HTTP 422 log entries.
+
+### Reproduction Commands
+
+Monitoring tests only:
+
+```bash
+python tests/api_checks.py --monitoring-only
+```
+
+Full API and monitoring acceptance tests:
+
+```bash
+python tests/api_checks.py
+```
+
+### Limitations
+
+- Monitoring metrics are process-local and reset when the application restarts.
+- The latency distribution retains the latest 10,000 observations rather than unlimited history.
+- Latency measurements exclude network round-trip time and log-writing overhead.
+- The experiment uses sequential local TestClient requests and does not establish production throughput or concurrent-load performance.
+- ETA uncertainty is unavailable from the current point-prediction model.
+- Cancellation confidence has not been independently calibrated.
+- Log-storage failures are not isolated from request processing.
+- Production deployment would require centralized metrics, log rotation, access controls and operational alerting.
+
+### Conclusion
+
+Structured prediction logging and monitoring were successfully implemented and verified. All 200 simulated requests succeeded, the rolling cancellation gauge was correct, and the P50, P95 and P99 latency measurements were independently validated. Existing API functionality remained unchanged.

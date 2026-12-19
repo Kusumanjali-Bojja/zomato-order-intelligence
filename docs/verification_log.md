@@ -317,3 +317,187 @@ The default 5 percent minority-class threshold is configurable and may be relaxe
 ### Conclusion
 
 The normal release check approved the models with exit code 0, while the deliberate constant-feature experiment blocked the release with exit code 1. Both required verification experiments behaved as expected.
+## Part E4 — Structured Logging and Metrics
+
+Date: 19 December 2026
+
+### Independent Monitoring Module Verification
+
+| Metric | Expected | Observed |
+|---|---:|---:|
+| Total predictions | 3 | 3 |
+| Total errors | 1 | 1 |
+| Total requests | 4 | 4 |
+| Cancellation window size | 2 | 2 |
+| Flagged share | 0.50 | 0.50 |
+| Mean latency (ms) | 25.0 | 25.0 |
+| P50 latency (ms) | 25.0 | 25.0 |
+| P95 latency (ms) | 38.5 | 38.5 |
+| P99 latency (ms) | 39.7 | 39.7 |
+| JSON log entries | 4 | 4 |
+
+Result: ALL MONITORING MODULE CHECKS PASSED.
+
+### FastAPI Integration Verification
+
+Two valid prediction requests and one invalid request were submitted through TestClient.
+
+- ETA response: HTTP 200.
+- Cancellation response: HTTP 200.
+- Invalid request: HTTP 422.
+- Successful predictions: 2.
+- Total errors: 1.
+- Total monitored requests: 3.
+- Cancellation window size: 1.
+- Latency observations: 3.
+
+Result: ALL MONITORING INTEGRATION CHECKS PASSED.
+
+### 200-Request Monitoring Experiment
+
+Command: `python tests/api_checks.py --monitoring-only`
+
+Experiment configuration:
+
+- Total requests: 200.
+- ETA requests: 80.
+- Cancellation-risk requests: 120.
+- Sampling seed: 42.
+- Input data: Complete prediction-time fields from the held-out test dataset.
+- Execution: Sequential FastAPI TestClient requests.
+- Cancellation threshold: 0.10.
+
+Observed monitoring metrics:
+
+```json
+{
+  "total_predictions": 200,
+  "total_errors": 0,
+  "total_requests": 200,
+  "cancel_flagged_share_last_100": 0.21,
+  "cancel_window_size": 100,
+  "latency": {
+    "count": 200,
+    "mean_ms": 52.3435645038262,
+    "p50_ms": 46.46095004864037,
+    "p95_ms": 76.3409698847681,
+    "p99_ms": 142.06910912413105
+  }
+}
+```
+
+### Rolling Gauge Verification
+
+```text
+Cancellation predictions: 120
+Flagged among all 120: 24
+Flagged among last 100: 21
+Expected rolling flagged share: 0.21
+Rolling gauge: PASS
+```
+
+### Logging Verification
+
+```text
+New JSON log entries: 200
+ETA log entries: 80
+Cancellation log entries: 120
+Approved log schema: PASS
+Logged predictions match API responses: PASS
+No raw request fields in logs: PASS
+```
+
+### Latency Distribution
+
+```text
+Mean: 52.343565 ms
+P50: 46.460950 ms
+P95: 76.340970 ms
+P99: 142.069109 ms
+Independent percentile verification: PASS
+```
+
+P99 matters more than average latency when evaluating tail performance because the average can conceal slow requests that negatively affect the user experience.
+
+### 20 Actual Sample JSON Log Lines
+
+```jsonl
+{"timestamp": "2026-12-19T07:47:07.654414+00:00", "model_version": "1.0.0", "endpoint": "/predict/cancel-risk", "prediction": {"cancel_probability": 0.3013559726732958, "flag": true}, "confidence": 0.3013559726732958, "latency_ms": 191.0948, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:07.703936+00:00", "model_version": "1.0.0", "endpoint": "/predict/eta", "prediction": 49.68222211889263, "confidence": null, "latency_ms": 40.883, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:07.773399+00:00", "model_version": "1.0.0", "endpoint": "/predict/cancel-risk", "prediction": {"cancel_probability": 0.016300098008312922, "flag": false}, "confidence": 0.9836999019916871, "latency_ms": 61.2138, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:07.910260+00:00", "model_version": "1.0.0", "endpoint": "/predict/eta", "prediction": 53.01288954590536, "confidence": null, "latency_ms": 113.9107, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:07.985771+00:00", "model_version": "1.0.0", "endpoint": "/predict/eta", "prediction": 39.87169609616173, "confidence": null, "latency_ms": 62.6886, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.035205+00:00", "model_version": "1.0.0", "endpoint": "/predict/eta", "prediction": 66.18957295504813, "confidence": null, "latency_ms": 37.2012, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.078116+00:00", "model_version": "1.0.0", "endpoint": "/predict/eta", "prediction": 68.27523984749767, "confidence": null, "latency_ms": 33.264, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.115474+00:00", "model_version": "1.0.0", "endpoint": "/predict/cancel-risk", "prediction": {"cancel_probability": 0.23268553444171589, "flag": true}, "confidence": 0.23268553444171589, "latency_ms": 29.1386, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.151298+00:00", "model_version": "1.0.0", "endpoint": "/predict/cancel-risk", "prediction": {"cancel_probability": 0.03745345723624609, "flag": false}, "confidence": 0.962546542763754, "latency_ms": 27.9138, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.193347+00:00", "model_version": "1.0.0", "endpoint": "/predict/eta", "prediction": 62.10896626652147, "confidence": null, "latency_ms": 33.8994, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.235650+00:00", "model_version": "1.0.0", "endpoint": "/predict/eta", "prediction": 50.96738184107348, "confidence": null, "latency_ms": 34.5103, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.282601+00:00", "model_version": "1.0.0", "endpoint": "/predict/cancel-risk", "prediction": {"cancel_probability": 0.01526758885136289, "flag": false}, "confidence": 0.9847324111486371, "latency_ms": 36.0754, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.323760+00:00", "model_version": "1.0.0", "endpoint": "/predict/cancel-risk", "prediction": {"cancel_probability": 0.007472676483199641, "flag": false}, "confidence": 0.9925273235168004, "latency_ms": 32.198, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.363439+00:00", "model_version": "1.0.0", "endpoint": "/predict/eta", "prediction": 54.72090147856698, "confidence": null, "latency_ms": 31.4994, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.400049+00:00", "model_version": "1.0.0", "endpoint": "/predict/cancel-risk", "prediction": {"cancel_probability": 0.07795026624860125, "flag": false}, "confidence": 0.9220497337513988, "latency_ms": 29.4044, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.436653+00:00", "model_version": "1.0.0", "endpoint": "/predict/cancel-risk", "prediction": {"cancel_probability": 0.01836464351406689, "flag": false}, "confidence": 0.9816353564859331, "latency_ms": 29.8093, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.478231+00:00", "model_version": "1.0.0", "endpoint": "/predict/cancel-risk", "prediction": {"cancel_probability": 0.032219878387719766, "flag": false}, "confidence": 0.9677801216122802, "latency_ms": 33.8815, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.523241+00:00", "model_version": "1.0.0", "endpoint": "/predict/eta", "prediction": 51.20230098505253, "confidence": null, "latency_ms": 36.7103, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.561678+00:00", "model_version": "1.0.0", "endpoint": "/predict/cancel-risk", "prediction": {"cancel_probability": 0.03742010049759641, "flag": false}, "confidence": 0.9625798995024036, "latency_ms": 30.6992, "status_code": 200}
+{"timestamp": "2026-12-19T07:47:08.599093+00:00", "model_version": "1.0.0", "endpoint": "/predict/eta", "prediction": 55.0485850443811, "confidence": null, "latency_ms": 29.2122, "status_code": 200}
+```
+
+Result: ALL E4 MONITORING ACCEPTANCE CHECKS PASSED.
+
+Process exit code: 0.
+
+### Git Ignore Verification
+
+Command: `git check-ignore logs/predictions.jsonl`
+
+Observed output:
+
+```text
+logs/predictions.jsonl
+```
+
+The runtime prediction log is excluded from version control.
+
+### E1 Regression Verification
+
+The original API acceptance tests were rerun after monitoring integration.
+
+```text
+GET ENDPOINT CHECKS
+/ : PASS
+/health : PASS
+/info : PASS
+
+Maximum ETA difference: 0.0
+Maximum probability difference: 0.0
+Required tolerance: 1e-09
+All five test rows: PASS
+
+INVALID REQUEST CHECKS
+/predict/eta : HTTP 422 - PASS
+/predict/cancel-risk : HTTP 422 - PASS
+
+SUPPORT ASSISTANT CHECKS
+Normal support question: PASS
+Prompt injection refusal: PASS
+Similarity threshold refusal: PASS
+
+ALL API ACCEPTANCE TESTS PASSED
+```
+
+Process exit code: 0.
+
+The transcript above summarizes the regression output, omitting model-loading progress messages and the Hugging Face authentication warning.
+
+Actual error log entries:
+
+```jsonl
+{"timestamp": "2026-12-19T07:53:20.454606+00:00", "model_version": "1.0.0", "endpoint": "/predict/eta", "prediction": null, "confidence": null, "latency_ms": 3.5297, "status_code": 422}
+{"timestamp": "2026-12-19T07:53:20.460066+00:00", "model_version": "1.0.0", "endpoint": "/predict/cancel-risk", "prediction": null, "confidence": null, "latency_ms": 0.7732, "status_code": 422}
+```
+
+### Conclusion
+
+All 200 simulated prediction requests succeeded. Structured logging, counters, the rolling cancellation gauge and latency percentiles were independently verified. Invalid prediction requests were logged without exposing request data. All existing API acceptance tests continued to pass after monitoring integration.

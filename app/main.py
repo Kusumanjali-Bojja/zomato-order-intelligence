@@ -11,11 +11,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 import json
+from time import perf_counter
 
 import joblib
 import pandas as pd
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+
+from mlops.monitoring import PredictionMonitor
 from pydantic import BaseModel, ConfigDict, Field
 from app.rag import answer_with_details
 
@@ -116,7 +119,10 @@ async def lifespan(app: FastAPI):
         "Cancellation threshold:",
         app.state.cancel_threshold
     )
+        # Initialize process-local prediction monitoring
+    app.state.monitor = PredictionMonitor()
 
+    print("Prediction monitoring initialized")
     print("Application startup complete")
 
     yield
@@ -139,6 +145,88 @@ app = FastAPI(
 )
 
 
+# --------------------------------------------------
+# PREDICTION MONITORING MIDDLEWARE
+# --------------------------------------------------
+
+@app.middleware("http")
+async def monitor_prediction_requests(
+    request: Request,
+    call_next,
+):
+
+    endpoint = request.url.path
+
+    prediction_versions = {
+        "/predict/eta": ETA_MODEL_VERSION,
+        "/predict/cancel-risk": CANCEL_MODEL_VERSION,
+    }
+
+    # Monitor prediction POST requests only.
+    if (
+        request.method != "POST"
+        or endpoint not in prediction_versions
+    ):
+        return await call_next(request)
+
+    start_time = perf_counter()
+
+    status_code = 500
+
+    try:
+
+        response = await call_next(request)
+
+        status_code = response.status_code
+
+        return response
+
+    finally:
+
+        latency_ms = (
+            perf_counter() - start_time
+        ) * 1000
+
+        success = 200 <= status_code < 300
+
+        prediction = None
+        confidence = None
+        cancel_flag = None
+
+        if success:
+
+            prediction = getattr(
+                request.state,
+                "prediction",
+                None,
+            )
+
+            confidence = getattr(
+                request.state,
+                "confidence",
+                None,
+            )
+
+            cancel_flag = getattr(
+                request.state,
+                "cancel_flag",
+                None,
+            )
+
+        request.app.state.monitor.record(
+            endpoint=endpoint,
+            model_version=prediction_versions[
+                endpoint
+            ],
+            prediction=prediction,
+            confidence=confidence,
+            latency_ms=latency_ms,
+            status_code=status_code,
+            cancel_flag=cancel_flag,
+        )
+
+
+
 @app.get("/")
 def welcome():
     return {
@@ -150,6 +238,10 @@ def welcome():
 def health():
     return {"status": "ok"}
 
+@app.get("/metrics")
+def prediction_metrics():
+
+    return app.state.monitor.snapshot()
 
 
 # --------------------------------------------------
@@ -200,14 +292,24 @@ def model_info():
 # 5. ETA PREDICTION
 # --------------------------------------------------
 
+
 @app.post("/predict/eta")
-def predict_eta(order: OrderRequest):
+def predict_eta(
+    order: OrderRequest,
+    request: Request,
+):
 
     df = pd.DataFrame([order.model_dump()])
 
     prediction = float(
         app.state.eta_pipeline.predict(df)[0]
     )
+
+    # Approved monitoring fields only.
+    request.state.prediction = prediction
+
+    # Lasso does not provide calibrated uncertainty.
+    request.state.confidence = None
 
     return {
         "eta_minutes": prediction,
@@ -219,18 +321,38 @@ def predict_eta(order: OrderRequest):
 # 6. CANCELLATION RISK PREDICTION
 # --------------------------------------------------
 
+
 @app.post("/predict/cancel-risk")
-def predict_cancel_risk(order: OrderRequest):
+def predict_cancel_risk(
+    order: OrderRequest,
+    request: Request,
+):
 
     df = pd.DataFrame([order.model_dump()])
 
     probability = float(
-        app.state.cancel_pipeline.predict_proba(df)[0, 1]
+        app.state.cancel_pipeline.predict_proba(
+            df
+        )[0, 1]
     )
 
     threshold = app.state.cancel_threshold
 
     flag = bool(probability >= threshold)
+
+    # Approved monitoring fields only.
+    request.state.prediction = {
+        "cancel_probability": probability,
+        "flag": flag,
+    }
+
+    request.state.confidence = (
+        probability
+        if flag
+        else 1.0 - probability
+    )
+
+    request.state.cancel_flag = flag
 
     return {
         "cancel_probability": probability,
