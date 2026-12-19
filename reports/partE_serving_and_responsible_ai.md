@@ -469,3 +469,161 @@ python tests/api_checks.py
 ### Conclusion
 
 Structured prediction logging and monitoring were successfully implemented and verified. All 200 simulated requests succeeded, the rolling cancellation gauge was correct, and the P50, P95 and P99 latency measurements were independently validated. Existing API functionality remained unchanged.
+## Task E5 — Drift Detection
+
+### Objective
+
+Detect changes in prediction-time input distributions by comparing the training reference dataset with original and artificially shifted test datasets.
+
+### Implementation
+
+The drift detection module is implemented in `mlops/drift.py`.
+
+The reference dataset is `data/train.csv`, containing 9,568 rows. The comparison dataset is `data/test.csv`, containing 2,392 rows.
+
+All six required numeric inputs and the categorical weather input are monitored. Inspection of both saved model pipelines confirmed that all seven inputs are model features.
+
+### Methodology
+
+For each numeric feature, the two-sample Kolmogorov-Smirnov test measures the maximum difference between empirical cumulative distributions. Both the KS statistic and p-value are reported.
+
+Missing numeric values are excluded independently from the reference and comparison samples.
+
+Population Stability Index (PSI) is calculated as:
+
+PSI = sum((actual_share - expected_share) × ln(actual_share / expected_share))
+
+Ten candidate bins are constructed using reference training quantiles. Duplicate quantile edges are removed, and the outermost boundaries are extended to negative and positive infinity to retain observations outside the training range.
+
+Empty-bin population shares are replaced with 0.0001 before calculating PSI. Nonzero shares are unchanged.
+
+Weather PSI is calculated over four categories: clear, rain, heavy_rain and missing. Missing weather values are retained as a separate category.
+
+### Drift Classification
+
+| PSI range | Classification |
+|---|---|
+| PSI below 0.10 | No drift |
+| PSI from 0.10 to 0.20 inclusive | Monitor |
+| PSI above 0.20 | Significant drift |
+
+### Reference Bin Counts and Sample Sizes
+
+| Feature | Reference observations | Test observations | Actual bins |
+|---|---:|---:|---:|
+| items | 9568 | 2392 | 6 |
+| order_value_inr | 9568 | 2392 | 10 |
+| distance_km | 9180 | 2301 | 10 |
+| prep_time_min | 9282 | 2318 | 10 |
+| rider_load | 9287 | 2314 | 5 |
+| promo_used | 9568 | 2392 | 1 |
+| weather | 9568 | 2392 | 4 |
+
+All seven monitored inputs are used by both saved model pipelines.
+
+The binary promo_used feature collapses to one quantile bin, resulting in PSI equal to zero by definition. Its KS statistic is still reported.
+
+### Experiment A — Training vs Original Test Data
+
+| Feature | Bins | KS statistic | KS p-value | PSI | Status |
+|---|---:|---:|---:|---:|---|
+| items | 6 | 0.008048 | 9.996197e-01 | 0.000744 | No drift |
+| order_value_inr | 10 | 0.013273 | 8.861136e-01 | 0.001676 | No drift |
+| distance_km | 10 | 0.014177 | 8.470734e-01 | 0.003085 | No drift |
+| prep_time_min | 10 | 0.014361 | 8.323813e-01 | 0.002971 | No drift |
+| rider_load | 5 | 0.004769 | 1.000000e+00 | 0.000899 | No drift |
+| promo_used | 1 | 0.008048 | 9.996197e-01 | 0.000000 | No drift |
+| weather | 4 | N/A | N/A | 0.000682 | No drift |
+
+None of the monitored features exhibited significant drift. All PSI values were below 0.10, and all numeric KS p-values exceeded 0.05.
+
+These results indicate that no material input distribution shift was detected between the original training and test datasets.
+
+### Experiment B — Artificial Drift Construction
+
+A deep copy of the original test dataset was created in memory.
+
+- Every non-missing distance_km value was increased by 4 km.
+- Missing distance values were preserved.
+- The original test dataset contained 184 heavy-rain rows.
+- The target heavy-rain count was 598, representing exactly 25% of 2,392 rows.
+- A total of 2,208 non-heavy-rain rows were eligible for relabelling.
+- Using NumPy's random generator with seed 42, 414 eligible rows were selected without replacement and relabelled heavy_rain.
+- Missing weather rows were included among eligible candidates.
+- All other columns remained unchanged.
+
+### Weather Distribution
+
+| Weather category | Training | Original test | Shifted test |
+|---|---:|---:|---:|
+| clear | 6566 | 1670 | 1353 |
+| rain | 2053 | 492 | 400 |
+| heavy_rain | 756 | 184 | 598 |
+| missing | 193 | 46 | 41 |
+| Total | 9568 | 2392 | 2392 |
+
+The heavy-rain proportion increased from approximately 7.69% to exactly 25.00%. Five missing-weather rows were among the randomly selected observations relabelled as heavy rain.
+
+### Experiment B — Training vs Shifted Test Data
+
+| Feature | Bins | KS statistic | KS p-value | PSI | Status |
+|---|---:|---:|---:|---:|---|
+| items | 6 | 0.008048 | 9.996197e-01 | 0.000744 | No drift |
+| order_value_inr | 10 | 0.013273 | 8.861136e-01 | 0.001676 | No drift |
+| distance_km | 10 | 0.617845 | 3.409053e-321 | 4.894525 | Significant drift |
+| prep_time_min | 10 | 0.014361 | 8.323813e-01 | 0.002971 | No drift |
+| rider_load | 5 | 0.004769 | 1.000000e+00 | 0.000899 | No drift |
+| promo_used | 1 | 0.008048 | 9.996197e-01 | 0.000000 | No drift |
+| weather | 4 | N/A | N/A | 0.232559 | Significant drift |
+
+### Interpretation
+
+The artificial distance shift produced a PSI of 4.894525 and a KS statistic of 0.617845, indicating a substantial change in the distance distribution.
+
+The weather PSI increased from 0.000682 to 0.232559, exceeding the significant-drift threshold.
+
+Both deliberately shifted features were correctly identified, while all five unchanged numeric features retained identical PSI values.
+
+### Retraining Rule
+
+If any model input has PSI above 0.20, investigate the data shift and evaluate model performance on recent labelled data, initiating retraining if the shift persists or performance falls below approved thresholds.
+
+For PSI between 0.10 and 0.20, increase monitoring frequency, and deploy any retrained model only after it passes the release gates and responsible AI checks.
+
+### Acceptance Verification
+
+| Check | Result |
+|---|---|
+| All seven monitored features | Pass |
+| Reference quantile bin counts | Pass |
+| Single-bin promo_used PSI | Pass |
+| Finite non-negative PSI values | Pass |
+| Original test has no significant drift | Pass |
+| Shifted distance has significant drift | Pass |
+| Exact 25% heavy rain target | Pass |
+| Unchanged numeric feature PSI | Pass |
+| Original dataset hashes unchanged | Pass |
+
+### Limitations
+
+- Input drift does not necessarily imply reduced predictive performance or concept drift.
+- PSI depends on the chosen bin boundaries and smoothing convention.
+- Single-bin PSI cannot detect changes in the proportion of promotional orders.
+- KS p-values require caution for discrete features containing many tied observations.
+- Missing numeric values are excluded, so changes in numeric missingness rates require separate monitoring.
+- Univariate drift detection may miss changes in relationships between features.
+- The shifted dataset is a controlled simulation rather than actual production traffic.
+
+### Reproduction
+
+Run from the repository root:
+
+```bash
+python mlops/drift.py
+```
+
+The script prints both drift comparison tables, weather distributions, acceptance checks and the retraining rule without modifying the original datasets or saved models.
+
+### Conclusion
+
+The drift detection module successfully distinguished stable reference data from artificially shifted data. Both distance and weather shifts were detected, all acceptance checks passed, and the original datasets remained unchanged.

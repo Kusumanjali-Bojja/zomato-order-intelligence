@@ -501,3 +501,125 @@ Actual error log entries:
 ### Conclusion
 
 All 200 simulated prediction requests succeeded. Structured logging, counters, the rolling cancellation gauge and latency percentiles were independently verified. Invalid prediction requests were logged without exposing request data. All existing API acceptance tests continued to pass after monitoring integration.
+## Part E5 — Drift Detection
+
+Date: 19 December 2026
+
+### Execution Commands
+
+```bash
+python -m py_compile mlops/drift.py
+python mlops/drift.py
+```
+
+Syntax validation exit code: 0.
+
+The initial execution encountered `ModuleNotFoundError: No module named 'src'` while loading the saved ETA pipeline. The repository root was added to the Python import path to make the shared feature engineering module available during model deserialization.
+
+The corrected script executed successfully without retraining or modifying the saved models.
+
+### Reference Data
+
+```text
+Train shape: (9568, 17)
+Test shape: (2392, 17)
+```
+
+### Shifted Test Construction
+
+```text
+Distance shift: +4 km
+Random seed: 42
+Eligible weather rows: 2208
+Original heavy rain: 184
+Rows relabelled: 414
+Shifted heavy rain: 598
+Shifted heavy rain share: 25.00%
+```
+
+### Weather Distribution
+
+```text
+            train_count  test_count  shifted_count
+weather
+clear              6566        1670           1353
+rain               2053         492            400
+heavy_rain          756         184            598
+missing             193          46             41
+```
+
+### Experiment A — Train vs Original Test
+
+| Feature | Model usage | Reference n | Current n | Bins | KS statistic | KS p-value | PSI | Status |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| items | Both models | 9568 | 2392 | 6 | 0.008048 | 9.996197e-01 | 0.000744 | No drift |
+| order_value_inr | Both models | 9568 | 2392 | 10 | 0.013273 | 8.861136e-01 | 0.001676 | No drift |
+| distance_km | Both models | 9180 | 2301 | 10 | 0.014177 | 8.470734e-01 | 0.003085 | No drift |
+| prep_time_min | Both models | 9282 | 2318 | 10 | 0.014361 | 8.323813e-01 | 0.002971 | No drift |
+| rider_load | Both models | 9287 | 2314 | 5 | 0.004769 | 1.000000e+00 | 0.000899 | No drift |
+| promo_used | Both models | 9568 | 2392 | 1 | 0.008048 | 9.996197e-01 | 0.000000 | No drift |
+| weather | Both models | 9568 | 2392 | 4 | N/A | N/A | 0.000682 | No drift |
+
+### Experiment B — Train vs Shifted Test
+
+| Feature | Model usage | Reference n | Current n | Bins | KS statistic | KS p-value | PSI | Status |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| items | Both models | 9568 | 2392 | 6 | 0.008048 | 9.996197e-01 | 0.000744 | No drift |
+| order_value_inr | Both models | 9568 | 2392 | 10 | 0.013273 | 8.861136e-01 | 0.001676 | No drift |
+| distance_km | Both models | 9180 | 2301 | 10 | 0.617845 | 3.409053e-321 | 4.894525 | Significant drift |
+| prep_time_min | Both models | 9282 | 2318 | 10 | 0.014361 | 8.323813e-01 | 0.002971 | No drift |
+| rider_load | Both models | 9287 | 2314 | 5 | 0.004769 | 1.000000e+00 | 0.000899 | No drift |
+| promo_used | Both models | 9568 | 2392 | 1 | 0.008048 | 9.996197e-01 | 0.000000 | No drift |
+| weather | Both models | 9568 | 2392 | 4 | N/A | N/A | 0.232559 | Significant drift |
+
+The tables reproduce the measured console results in Markdown format.
+
+### Acceptance Checks
+
+Actual console output:
+
+```text
+All seven monitored features: PASS
+Reference quantile bin counts: PASS
+Single-bin promo_used PSI: PASS
+Finite non-negative PSI values: PASS
+Original test has no significant drift: PASS
+Shifted distance has significant drift: PASS
+Exact 25% heavy rain target: PASS
+Unchanged numeric feature PSI: PASS
+Original dataset hashes unchanged: PASS
+```
+
+### Dataset Integrity Verification
+
+SHA256 hashes before and after execution were identical.
+
+data/train.csv:
+
+```text
+36D96FFE54CD047906CCDBB84B6EAC932F3FD67033A5465F75761F3C2A9B60EF
+```
+
+data/test.csv:
+
+```text
+1F948266327A5DF7B49D728E8AC5362A1060FAF2B267970306DC2E7E5CD77C32
+```
+
+The shifted dataset was constructed entirely in memory. Neither original dataset was modified.
+
+### Retraining Rule
+
+If any model input has PSI above 0.20, investigate the data shift and evaluate model performance on recent labelled data, initiating retraining if the shift persists or performance falls below approved thresholds.
+
+For PSI between 0.10 and 0.20, increase monitoring frequency, and deploy any retrained model only after it passes the release gates and responsible AI checks.
+
+### Final Result
+
+```text
+ALL E5 DRIFT ACCEPTANCE CHECKS PASSED
+```
+
+Process exit code: 0.
+
+The original test dataset exhibited no significant drift. The shifted test dataset exhibited significant drift in distance_km and weather, with PSI values of 4.894525 and 0.232559 respectively.
