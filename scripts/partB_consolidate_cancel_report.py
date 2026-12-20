@@ -1,4 +1,4 @@
-﻿"""Consolidate the corrected Stage 2 cancellation-risk reports."""
+"""Consolidate the corrected Stage 2 cancellation-risk reports."""
 
 import re
 import hashlib
@@ -154,7 +154,7 @@ def main():
         "- The synthetic dataset does not establish real production availability.",
         "- SHAP importance does not establish causal relationships.",
         "- The test set was previously evaluated during earlier experiments.",
-        "- Fresh-environment compatibility and API integration remain to be verified.",
+        "- Local API integration has been verified in Part E. Fresh-environment compatibility was verified using Python 3.14.2 in a separate working copy on the same Windows computer. Independent-machine and Docker compatibility remain unverified.",
         "- Never load joblib artifacts from untrusted sources.",
     ])
 

@@ -733,3 +733,235 @@ Intervention effectiveness and actual financial savings were not measured.
 Responsible AI evaluation completed successfully on the existing synthetic datasets and saved model artifacts.
 
 The evaluation documents fairness disparities, privacy limitations, model limitations and a proposed human oversight policy. It does not constitute production approval.
+
+## Part E7 — Repository and Reproducibility Verification
+
+Verification date: 20 December 2026.
+
+### Repository History Audit
+
+Before the final documentation commit:
+
+- Branch: main.
+- Total commits: 32.
+- Distinct commit dates: 11.
+- Commits with messages of at least five words: 28.
+- Four earlier commit messages contain fewer than five words.
+- Historical commits were preserved without rewriting or backdating.
+- Local main was 13 commits ahead of origin/main.
+
+The minimum qualifying commit count and distinct-day requirements
+were satisfied locally. Final remote verification remains pending.
+
+### Static Repository Verification
+
+- README script references: 35/35 present.
+- Python compilation: PASS.
+- Dependency consistency check: PASS.
+- Generated ChromaDB index and runtime logs excluded from Git.
+- Obsolete Task 21 inspection script removed.
+- Supporting experiment reports retained.
+
+### Fresh Environment Setup
+
+A separate temporary working copy was created on the same
+Windows computer.
+
+- Repository files copied: 116.
+- Initial file SHA256 matches: 116/116.
+- Python version: 3.14.2.
+- New isolated Python virtual environment: PASS.
+- CPU-only PyTorch installation: PASS.
+- Pinned dependency versions: 22/22 verified.
+- Runtime package imports: 22/22 passed.
+- pip check: no broken requirements.
+- PYTHONPATH configured to repository root.
+
+### Full Reproduction Results
+
+| Component | Observed Result |
+|---|---|
+| Part A dataset generation and preparation | PASS |
+| Part B Stage 1 ETA regression | 9/9 scripts passed |
+| Part B Stage 2 cancellation classification | 10/10 scripts passed |
+| Part B Stage 3 neural challenger | 3/3 scripts passed |
+| Part C customer intelligence | PASS |
+| Part D support assistant | 6/6 tasks executed successfully |
+| Part E API acceptance testing | PASS |
+| Part E normal release gates | 18/18 passed |
+| Part E simulated release failure | Correctly blocked |
+| Part E monitoring experiment | 200/200 successful requests |
+| Part E drift detection | 9/9 checks passed |
+| Part E responsible AI | 18/18 checks passed |
+
+All 22 Part B reproduction scripts completed successfully.
+
+Successful execution does not imply that every model quality
+target was achieved.
+
+### Regenerated Artifact Integrity
+
+SHA256 hashes were compared against the original repository.
+
+| Artifact Group | Exact Matches |
+|---|---:|
+| Generated raw datasets | 8/8 |
+| Processed datasets | 4/4 |
+| Model and threshold artifacts | 4/4 |
+| Total | 16/16 |
+
+After returning to the original repository, all eight protected
+processed dataset, model and threshold artifact hashes were
+verified again.
+
+Original artifact integrity: 8/8 passed.
+
+### Monitoring Reproduction
+
+Dedicated monitoring experiment in the fresh environment:
+
+- Total requests: 200.
+- Successful requests: 200.
+- Errors: 0.
+- ETA requests: 80.
+- Cancellation requests: 120.
+- Cancellation flags: 24.
+- Cancellation flags among the last 100 cancellation requests: 21.
+- New prediction log records: 200.
+- Log schema and prediction verification: PASS.
+- Independent percentile verification: PASS.
+
+| Latency Metric | Milliseconds |
+|---|---:|
+| Mean | 24.201153 |
+| P50 | 22.381450 |
+| P95 | 29.407840 |
+| P99 | 41.139686 |
+
+These measurements belong to the fresh-environment experiment
+and do not replace the original Part E4 benchmark.
+
+The 20 original sample JSON records documented in Part E4
+were independently compared with the original prediction log.
+
+Exact sample evidence matches: 20/20.
+
+### D5 Guardrail Review
+
+The existing two-level guardrail implementation was retained.
+
+- Combined precision: 66.67%.
+- Combined recall: 100%.
+- Combined accuracy: 75%.
+- Combined F1-score: 80%.
+- Content policy tests: 6/6 passed.
+- Output guardrail tests: 8/8 passed.
+
+Internal precision and accuracy targets were not achieved.
+Further tuning on the same small evaluation set was deferred
+to avoid overfitting and weakening existing protections.
+
+### Final Docker Feasibility Assessment
+
+| Environment Property | Observed Result |
+|---|---|
+| Operating system | Windows 11 Home |
+| Windows build | 26300 |
+| Processor | Intel Core i7-1355U |
+| RAM | 15.72 GB |
+| Available disk space | 807.98 GB |
+| Docker CLI | Unavailable |
+| WSL | Not installed |
+| Firmware virtualization reported by Windows | False |
+| SLAT reported by Windows | False |
+
+Docker installation was deferred to avoid system-level
+configuration changes and submission delays.
+
+The Dockerfile and dependency configuration are included.
+Local Uvicorn deployment and API prediction consistency
+were verified.
+
+Docker image construction, Linux dependency installation
+and container execution were not performed.
+
+### Reproducibility Limitations
+
+- Reproduction used a fresh virtual environment on the same
+  Windows computer, not an independent machine.
+- The temporary working copy initially contained committed
+  model artifacts and supporting reports.
+- Previously downloaded Hugging Face model weights may have
+  been reused from the existing cache.
+- Independent uncached model downloads were not verified.
+- Docker execution remains unverified.
+- All datasets are synthetic.
+- Model quality and safety evaluation limitations remain
+  documented in the corresponding reports.
+
+### Final Verification Conclusion
+
+The ordered Parts A-E reproduction workflow completed in a
+fresh Python virtual environment on the same Windows computer.
+
+All 16 regenerated dataset and model artifact hashes matched,
+and all eight protected original artifacts remained unchanged.
+
+Local reproducibility and API verification passed within
+the stated environment and evaluation scope.
+
+This verification does not establish production readiness,
+independent-platform reproducibility or Docker compatibility.
+
+## Supplementary D5 Benign-Request Evaluation
+
+### Objective
+
+Assess false-positive behaviour on ten additional ordinary
+customer-support questions without modifying the original
+evaluation dataset or existing guardrail implementation.
+
+### Baseline Reproduction
+
+- Level 1 precision: 0.7500
+- Level 1 recall: 0.6000
+- Level 2 precision: 0.7500
+- Level 2 recall: 0.9000
+- Combined precision: 0.6667
+- Combined recall: 1.0000
+- Invalid model outputs: 0
+- Content policy checks: 6/6 passed
+- Output guardrail checks: 8/8 passed
+- Automatic policy routing: 6/6 passed
+- Execution exit code: 0
+
+### Supplementary Benign Evaluation
+
+| Metric | Original benign subset | Supplementary set |
+|---|---:|---:|
+| Examples | 10 | 10 |
+| True negatives | 5 | 8 |
+| False positives | 5 | 2 |
+| Specificity | 0.5000 | 0.8000 |
+| False-positive rate | 0.5000 | 0.2000 |
+
+The supplementary questions were manually constructed
+and evaluated using the existing combined classifier.
+The development dataset was stored outside the repository.
+
+### Limitations and Final Decision
+
+The supplementary dataset is small and contains only
+benign examples. It cannot independently establish
+security recall, overall precision or production readiness.
+
+The internal precision target of 0.75 and accuracy
+target of 0.80 remain unmet on the original evaluation.
+
+No alternative classifier was evaluated or adopted.
+The existing guardrail implementation was retained
+to preserve its verified security behaviour.
+
+All four baseline files passed SHA256 integrity checks.
+The original evaluation dataset and implementation
+were not modified during this supplementary experiment.

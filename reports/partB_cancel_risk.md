@@ -832,6 +832,6 @@ python scripts/test_load_cancel_pipeline.py
 
 - The test set was previously evaluated during earlier experiments.
 
-- Fresh-environment compatibility and API integration remain to be verified.
+- Local API integration has been verified in Part E. Fresh-environment compatibility was verified using Python 3.14.2 in a separate working copy on the same Windows computer. Independent-machine and Docker compatibility remain unverified.
 
 - Never load joblib artifacts from untrusted sources.
